@@ -40,7 +40,8 @@ internal static class En
         ["Додати зміну"] = "Add a shift",
         ["Додати тип"] = "Add type",
         ["Допзаробіток"] = "Extras",
-        ["Додатково"] = "Extras",           // коротка назва вкладки
+        ["Додатково"] = "Extras",
+        ["За ставкою"] = "At hourly rate",           // коротка назва вкладки
         ["Допзаробіток за день"] = "Extras for the day",
         ["Експорт змін"] = "Shift export",
         ["Експорт у CSV (Excel)"] = "Export to CSV (Excel)",

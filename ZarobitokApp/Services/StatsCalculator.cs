@@ -16,6 +16,18 @@ public static class StatsCalculator
     public static decimal ShiftTotal(ShiftLogEntry e, TicksIndex ticks)
         => e.Earned + ticks.Total(e.StartedAtUtc, e.EndedAtUtc);
 
+    /// <summary>Сума змін, розкладена на заробіток за ставкою і допзаробіток (Base + Extras = сума ShiftTotal).</summary>
+    public static (decimal Base, decimal Extras) Split(IEnumerable<ShiftLogEntry> entries, TicksIndex ticks)
+    {
+        decimal b = 0, x = 0;
+        foreach (var e in entries)
+        {
+            b += e.Earned;
+            x += ticks.Total(e.StartedAtUtc, e.EndedAtUtc);
+        }
+        return (b, x);
+    }
+
     public static MonthStats ForMonth(
         IEnumerable<ShiftLogEntry> log, IEnumerable<ExtraItem> items, IEnumerable<ExtraTick> ticks,
         int year, int month)

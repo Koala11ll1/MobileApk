@@ -141,6 +141,13 @@
                        FontAttributes="Bold"
                        TextColor="{DynamicResource Accent}" />
 
+                <Grid ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto" RowSpacing="4" Margin="12,0">
+                    <Label Text="{loc:T &quot;За ставкою&quot;}" FontSize="14" TextColor="{DynamicResource TextSecondary}" />
+                    <Label Grid.Column="1" x:Name="MonthBaseLabel" FontSize="14" TextColor="{DynamicResource TextPrimary}" />
+                    <Label Grid.Row="1" Text="{loc:T &quot;Допзаробіток&quot;}" FontSize="14" TextColor="{DynamicResource TextSecondary}" />
+                    <Label Grid.Row="1" Grid.Column="1" x:Name="MonthExtrasLabel" FontSize="14" TextColor="{DynamicResource TextPrimary}" />
+                </Grid>
+
                 <Grid ColumnDefinitions="*,*,*,*,*,*,*" Margin="0,4,0,0">
                     <Label Grid.Column="0" x:Name="Wd0" Text="{loc:T &quot;Пн&quot;}" HorizontalTextAlignment="Center" FontSize="12" TextColor="{DynamicResource TextMuted}" />
                     <Label Grid.Column="1" x:Name="Wd1" Text="{loc:T &quot;Вт&quot;}" HorizontalTextAlignment="Center" FontSize="12" TextColor="{DynamicResource TextMuted}" />

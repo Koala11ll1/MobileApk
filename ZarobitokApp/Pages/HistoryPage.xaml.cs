@@ -163,6 +163,11 @@ public partial class HistoryPage : ContentPage
         if (s.TaxPercent > 0)
             MonthTotalLabel.Text += L.F("\nпісля податку: {0}", EarningsCalculator.Format(StatsCalculator.Net(monthTotal, s.TaxPercent), s.Currency));
 
+        // Окремо: скільки дала сама ставка і скільки — допзаробіток.
+        var (baseSum, extrasSum) = StatsCalculator.Split(monthEntries, index);
+        MonthBaseLabel.Text = EarningsCalculator.Format(baseSum, s.Currency);
+        MonthExtrasLabel.Text = EarningsCalculator.Format(extrasSum, s.Currency);
+
         SetWeekdayHeaders(s.WeekStartsOnSunday);
         CalendarView.ItemsSource = BuildCalendarCells(_visibleMonth, shiftDays, s.WeekStartsOnSunday);
     }

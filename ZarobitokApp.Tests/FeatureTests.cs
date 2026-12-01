@@ -150,6 +150,26 @@ public class StatsTests
     }
 
     [Fact]
+    public void Split_separates_rate_earnings_from_extras()
+    {
+        var item = new ExtraItem(Guid.NewGuid(), "x", 10m);
+        var shifts = new[] { Shift(2, 9, 17), Shift(3, 9, 13) };
+        var ticks = new[]
+        {
+            new ExtraTick(Guid.NewGuid(), item.Id, shifts[0].StartedAtUtc.AddHours(1), +5),
+            new ExtraTick(Guid.NewGuid(), item.Id, shifts[1].StartedAtUtc.AddHours(1), +2),
+            new ExtraTick(Guid.NewGuid(), item.Id, shifts[1].EndedAtUtc.AddHours(3), +9),   // поза змінами — не рахується
+        };
+        var index = new TicksIndex(new[] { item }, ticks);
+
+        var (b, x) = StatsCalculator.Split(shifts, index);
+
+        Assert.Equal(shifts.Sum(e => e.Earned), b);
+        Assert.Equal(70m, x);
+        Assert.Equal(shifts.Sum(e => StatsCalculator.ShiftTotal(e, index)), b + x);
+    }
+
+    [Fact]
     public void LastDays_returns_oldest_first_with_zero_for_empty_days()
     {
         var days = StatsCalculator.LastDays(new[] { Shift(4, 9, 17) }, Array.Empty<ExtraItem>(), Array.Empty<ExtraTick>(),
