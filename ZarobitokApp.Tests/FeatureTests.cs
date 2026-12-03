@@ -150,6 +150,20 @@ public class StatsTests
     }
 
     [Fact]
+    public void Months_to_choose_are_current_plus_months_with_shifts_newest_first()
+    {
+        var log = new[] { Shift(2, 9, 17), Shift(5, 9, 13), Shift(2, 9, 17) with { } };
+        var older = new ShiftLogEntry(Local(10, 9).AddMonths(-3), Local(10, 17).AddMonths(-3), 100m, 800m);
+        var future = new ShiftLogEntry(Local(10, 9).AddMonths(5), Local(10, 17).AddMonths(5), 100m, 800m);
+        var today = Local(20, 12).AddMonths(1);   // наступний місяць після змін — у ньому змін ще немає
+
+        var months = StatsCalculator.MonthsWithData(log.Append(older).Append(future), today);
+
+        var shiftMonth = new DateTime(Local(2, 9).Year, Local(2, 9).Month, 1);
+        Assert.Equal(new[] { shiftMonth.AddMonths(1), shiftMonth, shiftMonth.AddMonths(-3) }, months);
+    }
+
+    [Fact]
     public void Split_separates_rate_earnings_from_extras()
     {
         var item = new ExtraItem(Guid.NewGuid(), "x", 10m);

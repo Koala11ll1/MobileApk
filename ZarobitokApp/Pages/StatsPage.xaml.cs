@@ -12,6 +12,12 @@ public partial class StatsPage : ContentPage
     private int _shownVersion = -1;
     private DateTime _shownDay;
 
+    /// <summary>Перше число місяця, який зараз показано. Новий місяць настав — повертаємось на поточний.</summary>
+    private DateTime _month = FirstOfMonth(DateTime.Today);
+    private DateTime _monthChosenOn = DateTime.Today;
+
+    private static DateTime FirstOfMonth(DateTime d) => new(d.Year, d.Month, 1);
+
     public StatsPage()
     {
         InitializeComponent();
@@ -57,12 +63,23 @@ public partial class StatsPage : ContentPage
         var ticks = ShiftStore.LoadExtraTicks();
 
         var today = DateTime.Today;
-        var prev = today.AddMonths(-1);
+        var current = FirstOfMonth(today);
 
-        var month = StatsCalculator.ForMonth(log, items, ticks, today.Year, today.Month);
+        // Перейшли в новий місяць, поки апка була відкрита на «поточному», — їдемо за ним.
+        if (FirstOfMonth(_monthChosenOn) != current && _month == FirstOfMonth(_monthChosenOn))
+        {
+            _month = current;
+            _monthChosenOn = today;
+        }
+        if (_month > current) _month = current;
+
+        var prev = _month.AddMonths(-1);
+        var month = StatsCalculator.ForMonth(log, items, ticks, _month.Year, _month.Month);
         var previous = StatsCalculator.ForMonth(log, items, ticks, prev.Year, prev.Month);
 
-        MonthTitleLabel.Text = $"{L.Months[today.Month - 1].ToUpperInvariant()} {today.Year}";
+        MonthTitleButton.Text = $"{L.Months[_month.Month - 1]} {_month.Year}  ▾";
+        NextMonthButton.IsEnabled = _month < current;
+        NextMonthButton.Opacity = _month < current ? 1 : 0.35;
         MonthTotalLabel.Text = EarningsCalculator.Format(month.Total, s.Currency);
 
         MonthNetLabel.IsVisible = s.TaxPercent > 0;
@@ -90,13 +107,13 @@ public partial class StatsPage : ContentPage
         {
             var diff = month.Total - previous.Total;
             var sign = diff >= 0 ? "+" : "−";
-            CompareLabel.Text = L.F("Минулий місяць: {0} ({1}{2}, {1}{3:P0})",
+            CompareLabel.Text = L.F("Попередній місяць: {0} ({1}{2}, {1}{3:P0})",
                 EarningsCalculator.Format(previous.Total, s.Currency), sign,
                 EarningsCalculator.Format(Math.Abs(diff), s.Currency), Math.Abs(diff / previous.Total));
         }
         else
         {
-            CompareLabel.Text = L.T("Минулого місяця даних немає");
+            CompareLabel.Text = L.T("За попередній місяць даних немає");
         }
 
         PerHourLabel.Text = month.Shifts > 0 ? EarningsCalculator.Format(month.PerHour, s.Currency) : "—";
@@ -108,6 +125,32 @@ public partial class StatsPage : ContentPage
         CountsLabel.Text = $"{month.Shifts} / {month.ShiftDays}";
 
         RenderChart(StatsCalculator.LastDays(log, items, ticks, today, 7), today);
+    }
+
+    // ---- Вибір місяця ----
+
+    private void ShowMonth(DateTime month)
+    {
+        _month = FirstOfMonth(month);
+        _monthChosenOn = DateTime.Today;
+        Refresh();
+    }
+
+    private void OnPrevMonthClicked(object? sender, EventArgs e) => ShowMonth(_month.AddMonths(-1));
+
+    private void OnNextMonthClicked(object? sender, EventArgs e)
+    {
+        if (_month < FirstOfMonth(DateTime.Today)) ShowMonth(_month.AddMonths(1));
+    }
+
+    private async void OnPickMonthClicked(object? sender, EventArgs e)
+    {
+        var months = StatsCalculator.MonthsWithData(ShiftStore.LoadLog(), DateTime.Today);
+        var names = months.Select(m => $"{L.Months[m.Month - 1]} {m.Year}").ToArray();
+
+        var choice = await DisplayActionSheet(L.T("Оберіть місяць"), L.T("Скасувати"), null, names);
+        var i = Array.IndexOf(names, choice);
+        if (i >= 0) ShowMonth(months[i]);
     }
 
     // ---- Звіт за період (PDF) ----

@@ -12,7 +12,18 @@
             <Label Text="{loc:T &quot;Статистика&quot;}" Style="{StaticResource PageTitle}" />
 
 
-            <Label x:Name="MonthTitleLabel" FontSize="12" TextColor="{DynamicResource TextMuted}" Margin="4,8,0,0" />
+            <!-- Вибір місяця: стрілки або тап по назві — список місяців, де є зміни. -->
+            <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8">
+                <Button Grid.Column="0" x:Name="PrevMonthButton" Text="‹" Clicked="OnPrevMonthClicked"
+                        BackgroundColor="{DynamicResource Surface}" TextColor="{DynamicResource TextPrimary}"
+                        WidthRequest="48" HeightRequest="48" Padding="0" CornerRadius="12" FontSize="18" />
+                <Button Grid.Column="1" x:Name="MonthTitleButton" Clicked="OnPickMonthClicked"
+                        BackgroundColor="{DynamicResource Surface}" TextColor="{DynamicResource TextPrimary}"
+                        HeightRequest="48" CornerRadius="12" FontSize="16" FontAttributes="Bold" />
+                <Button Grid.Column="2" x:Name="NextMonthButton" Text="›" Clicked="OnNextMonthClicked"
+                        BackgroundColor="{DynamicResource Surface}" TextColor="{DynamicResource TextPrimary}"
+                        WidthRequest="48" HeightRequest="48" Padding="0" CornerRadius="12" FontSize="18" />
+            </Grid>
 
             <Border BackgroundColor="{DynamicResource Card}" StrokeThickness="1" Stroke="{DynamicResource HairlineBrush}" Padding="20">
                 <Border.StrokeShape>

@@ -71,6 +71,22 @@ public static class StatsCalculator
     }
 
     /// <summary>Сума після податку. Відсоток обмежений 0..100.</summary>
+    /// <summary>
+    /// Місяці для вибору в статистиці: поточний і всі, де завершувалась хоч одна зміна, від нових до старих
+    /// (перше число місяця). Майбутні місяці (збита дата) не показуємо.
+    /// </summary>
+    public static List<DateTime> MonthsWithData(IEnumerable<ShiftLogEntry> log, DateTime today)
+    {
+        var current = new DateTime(today.Year, today.Month, 1);
+        return log
+            .Select(e => EndLocal(e) is var d ? new DateTime(d.Year, d.Month, 1) : default)
+            .Append(current)
+            .Where(m => m <= current)
+            .Distinct()
+            .OrderByDescending(m => m)
+            .ToList();
+    }
+
     public static decimal Net(decimal gross, decimal taxPercent)
         => gross * (1m - Math.Clamp(taxPercent, 0m, 100m) / 100m);
 
