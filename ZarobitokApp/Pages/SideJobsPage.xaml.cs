@@ -33,6 +33,15 @@ public partial class SideJobsPage : ContentPage
         UpdatePreview();
     }
 
+    protected override void OnAppearing()
+    {
+        base.OnAppearing();
+#if ANDROID
+        // Модальна сторінка має своє вікно — фарбуємо його панелі, коли воно вже показане.
+        UiTiming.RunLater(TimeSpan.FromMilliseconds(120), ZarobitokApp.Platforms.Android.SystemBars.Apply);
+#endif
+    }
+
     private DateTime SelectedDay => ((DatePick.Date as DateTime?) ?? DateTime.Today).Date;
 
     private void OnInputChanged(object? sender, TextChangedEventArgs e) => UpdatePreview();
@@ -91,9 +100,7 @@ public partial class SideJobsPage : ContentPage
 
     private View BuildRow(SideJob job)
     {
-        var hoursText = job.Hours == Math.Floor(job.Hours)
-            ? job.Hours.ToString("0")
-            : EarningsCalculator.FormatDuration(TimeSpan.FromHours((double)job.Hours));
+        var hoursText = SideJobs.FormatHours(job.Hours);
 
         var info = new VerticalStackLayout
         {

@@ -200,6 +200,15 @@ public partial class DayDetailPage : ContentPage
         else Render();
     }
 
+    protected override void OnAppearing()
+    {
+        base.OnAppearing();
+#if ANDROID
+        // Модальна сторінка має своє вікно — фарбуємо його панелі, коли воно вже показане.
+        UiTiming.RunLater(TimeSpan.FromMilliseconds(120), ZarobitokApp.Platforms.Android.SystemBars.Apply);
+#endif
+    }
+
     private async void OnCloseClicked(object? sender, EventArgs e)
         => await Navigation.PopModalAsync();
 

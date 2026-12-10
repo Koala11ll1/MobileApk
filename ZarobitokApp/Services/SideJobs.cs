@@ -29,6 +29,15 @@ public static class SideJobs
         return true;
     }
 
+    /// <summary>Години для показу: «4», «2:30», «0:45».</summary>
+    public static string FormatHours(decimal hours)
+    {
+        var minutes = (int)Math.Round(hours * 60, MidpointRounding.AwayFromZero);
+        return minutes % 60 == 0
+            ? (minutes / 60).ToString(CultureInfo.InvariantCulture)
+            : $"{minutes / 60}:{minutes % 60:00}";
+    }
+
     /// <summary>Текст помилки для користувача або null, якщо все гаразд.</summary>
     public static string? Validate(string? title, decimal hours, decimal rate)
     {

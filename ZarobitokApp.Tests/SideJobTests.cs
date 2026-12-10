@@ -32,6 +32,14 @@ public class SideJobTests
     [InlineData("-1:30")]
     public void Bad_hours_are_rejected(string text) => Assert.False(SideJobs.TryParseHours(text, out _));
 
+    [Theory]
+    [InlineData(4, "4")]
+    [InlineData(2.5, "2:30")]
+    [InlineData(0.75, "0:45")]
+    [InlineData(1.99999, "2")]
+    public void Hours_are_shown_as_hours_and_minutes(double hours, string expected)
+        => Assert.Equal(expected, SideJobs.FormatHours((decimal)hours));
+
     [Fact]
     public void Earned_is_hours_times_rate_rounded_to_kopecks()
     {

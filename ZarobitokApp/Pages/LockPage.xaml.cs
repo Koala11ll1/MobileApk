@@ -134,6 +134,11 @@ public partial class LockPage : ContentPage
     protected override async void OnAppearing()
     {
         base.OnAppearing();
+#if ANDROID
+        // Модальна сторінка має своє вікно — фарбуємо його панелі, коли воно вже показане.
+        UiTiming.RunLater(TimeSpan.FromMilliseconds(120), ZarobitokApp.Platforms.Android.SystemBars.Apply);
+#endif
+
         IsShowing = true;
         StartLockoutTimerIfNeeded();
 

@@ -10,12 +10,22 @@ namespace ZarobitokApp.Platforms.Android;
 /// </summary>
 public static class SystemBars
 {
+    /// <summary>
+    /// Головне вікно і всі відкриті модальні сторінки: у MAUI на Android модальна сторінка —
+    /// це DialogFragment зі своїм вікном, і без цього в неї стандартні (сині/чорні) панелі.
+    /// </summary>
     public static void Apply()
     {
         var activity = Microsoft.Maui.ApplicationModel.Platform.CurrentActivity;
-        var window = activity?.Window;
-        if (window is null) return;
+        if (activity?.Window is { } main) ApplyTo(main);
 
+        if (activity is AndroidX.Fragment.App.FragmentActivity fa)
+            foreach (var f in fa.SupportFragmentManager.Fragments.OfType<AndroidX.Fragment.App.DialogFragment>())
+                if (f.Dialog?.Window is { } w) ApplyTo(w);
+    }
+
+    private static void ApplyTo(global::Android.Views.Window window)
+    {
         var dark = ThemeManager.IsDark;
         var bg = ToAndroid(ThemeManager.Get("Bg"));
         var bar = ToAndroid(ThemeManager.Get("Card"));   // під нижніми вкладками — колір їхньої панелі
