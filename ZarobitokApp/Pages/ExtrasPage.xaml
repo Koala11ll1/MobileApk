@@ -10,7 +10,7 @@
 
         <Label Grid.Row="0" Text="{loc:T &quot;Допзаробіток&quot;}" Style="{StaticResource PageTitle}" Margin="24,28,20,8" />
 
-        <Grid RowDefinitions="Auto,Auto,Auto,Auto,*" Grid.Row="1" Padding="20,0,20,0" RowSpacing="14">
+        <Grid RowDefinitions="Auto,Auto,Auto,Auto,Auto,*" Grid.Row="1" Padding="20,0,20,0" RowSpacing="14">
 
             <Border Grid.Row="0"
                     BackgroundColor="{DynamicResource Card}"
@@ -44,22 +44,32 @@
                 </VerticalStackLayout>
             </Border>
 
-            <Label Grid.Row="1"
+            <!-- Підробіток: окрема робота з власними годинами й ставкою, основну зміну не чіпає. -->
+            <Button Grid.Row="1"
+                    x:Name="SideJobsButton"
+                    Clicked="OnSideJobsClicked"
+                    BackgroundColor="{DynamicResource Surface}"
+                    TextColor="{DynamicResource TextPrimary}"
+                    FontAttributes="Bold"
+                    CornerRadius="14"
+                    HeightRequest="48" />
+
+            <Label Grid.Row="2"
                    x:Name="NoShiftLabel"
                    Text="{loc:T &quot;Лічильники активні тільки під час зміни — типи можна створювати завжди, а +/- запрацює після старту.&quot;}"
                    FontSize="13"
                    TextColor="{DynamicResource TextSecondary}"
                    IsVisible="False" />
 
-            <Grid Grid.Row="2" ColumnDefinitions="*,Auto" Margin="4,0">
+            <Grid Grid.Row="3" ColumnDefinitions="*,Auto" Margin="4,0">
                 <Label Text="{loc:T &quot;ЦЯ ЗМІНА&quot;}" FontSize="12" TextColor="{DynamicResource TextMuted}" />
                 <Label Grid.Column="1" x:Name="ShiftExtrasTotalLabel"
                        FontSize="12" TextColor="{DynamicResource Accent}" FontAttributes="Bold" />
             </Grid>
 
-            <BoxView Grid.Row="3" HeightRequest="1" Color="{DynamicResource Hairline}" Margin="4,0" />
+            <BoxView Grid.Row="4" HeightRequest="1" Color="{DynamicResource Hairline}" Margin="4,0" />
 
-            <CollectionView Grid.Row="4" x:Name="ItemsView">
+            <CollectionView Grid.Row="5" x:Name="ItemsView">
                 <CollectionView.EmptyView>
                     <Label Text="{loc:T &quot;Ще немає жодного типу&quot;}"
                            TextColor="{DynamicResource TextFaint}"

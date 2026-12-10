@@ -40,6 +40,10 @@
                     <Label x:Name="GoalLabel" FontSize="13" TextColor="{DynamicResource TextSecondary}" HorizontalOptions="Center" />
 
                     <Label x:Name="CompareLabel" FontSize="13" TextColor="{DynamicResource TextSecondary}" HorizontalOptions="Center" />
+
+                    <!-- Підробіток — окремим рядком: основна сума, ціль і середні рахуються лише з основної роботи. -->
+                    <Label x:Name="SideJobsLabel" FontSize="13" TextColor="{DynamicResource TextSecondary}"
+                           HorizontalOptions="Center" HorizontalTextAlignment="Center" IsVisible="False" />
                 </VerticalStackLayout>
             </Border>
 

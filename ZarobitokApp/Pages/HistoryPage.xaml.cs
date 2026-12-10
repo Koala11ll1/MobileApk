@@ -168,6 +168,11 @@ public partial class HistoryPage : ContentPage
         MonthBaseLabel.Text = EarningsCalculator.Format(baseSum, s.Currency);
         MonthExtrasLabel.Text = EarningsCalculator.Format(extrasSum, s.Currency);
 
+        // Підробіток — окремо, у загальну суму основної роботи не входить.
+        var side = SideJobs.ForMonth(ShiftStore.LoadSideJobs(), _visibleMonth.Year, _visibleMonth.Month);
+        MonthSideCaption.IsVisible = MonthSideLabel.IsVisible = side.Count > 0;
+        MonthSideLabel.Text = EarningsCalculator.Format(side.Total, s.Currency);
+
         SetWeekdayHeaders(s.WeekStartsOnSunday);
         CalendarView.ItemsSource = BuildCalendarCells(_visibleMonth, shiftDays, s.WeekStartsOnSunday);
     }

@@ -1,0 +1,100 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:loc="clr-namespace:ZarobitokApp.Localization"
+             x:Class="ZarobitokApp.Pages.SideJobsPage"
+             BackgroundColor="{DynamicResource Bg}">
+
+    <Grid RowDefinitions="Auto,*,Auto" Padding="20,0,20,16">
+
+        <Label Grid.Row="0" Text="{loc:T &quot;Підробіток&quot;}" Style="{StaticResource PageTitle}" />
+
+        <ScrollView Grid.Row="1">
+            <VerticalStackLayout Spacing="14">
+
+                <Label Text="{loc:T &quot;Окрема робота поза основною: основна зміна, її ставка й віджет не змінюються.&quot;}"
+                       FontSize="13" TextColor="{DynamicResource TextSecondary}" Margin="4,0" />
+
+                <!-- НОВИЙ ЗАПИС -->
+                <Border BackgroundColor="{DynamicResource Card}" StrokeThickness="1"
+                        Stroke="{DynamicResource HairlineBrush}" Padding="16">
+                    <Border.StrokeShape>
+                        <RoundRectangle CornerRadius="18" />
+                    </Border.StrokeShape>
+
+                    <VerticalStackLayout Spacing="10">
+                        <Label Text="{loc:T &quot;Що за робота&quot;}" FontSize="13" TextColor="{DynamicResource TextSecondary}" />
+                        <Entry x:Name="TitleEntry"
+                               Placeholder="{loc:T &quot;Наприклад: доставка, ремонт&quot;}"
+                               PlaceholderColor="{DynamicResource TextMuted}"
+                               TextColor="{DynamicResource TextPrimary}"
+                               BackgroundColor="{DynamicResource Surface}"
+                               MaxLength="60" />
+
+                        <Label Text="{loc:T &quot;День&quot;}" FontSize="13" TextColor="{DynamicResource TextSecondary}" />
+                        <DatePicker x:Name="DatePick"
+                                    Format="dd.MM.yyyy"
+                                    TextColor="{DynamicResource TextPrimary}"
+                                    BackgroundColor="{DynamicResource Surface}"
+                                    DateSelected="OnDateSelected" />
+
+                        <Grid ColumnDefinitions="*,*" ColumnSpacing="12">
+                            <VerticalStackLayout Spacing="4">
+                                <Label Text="{loc:T &quot;Годин&quot;}" FontSize="13" TextColor="{DynamicResource TextSecondary}" />
+                                <Entry x:Name="HoursEntry"
+                                       Placeholder="{loc:T &quot;4 або 2:30&quot;}"
+                                       Keyboard="Text"
+                                       PlaceholderColor="{DynamicResource TextMuted}"
+                                       TextColor="{DynamicResource TextPrimary}"
+                                       BackgroundColor="{DynamicResource Surface}"
+                                       TextChanged="OnInputChanged" />
+                            </VerticalStackLayout>
+                            <VerticalStackLayout Grid.Column="1" Spacing="4">
+                                <Label x:Name="RateCaption" FontSize="13" TextColor="{DynamicResource TextSecondary}" />
+                                <Entry x:Name="RateEntry"
+                                       Keyboard="Numeric"
+                                       TextColor="{DynamicResource TextPrimary}"
+                                       BackgroundColor="{DynamicResource Surface}"
+                                       TextChanged="OnInputChanged" />
+                            </VerticalStackLayout>
+                        </Grid>
+
+                        <Label x:Name="PreviewLabel" FontSize="15" FontAttributes="Bold"
+                               TextColor="{DynamicResource Accent}" HorizontalOptions="Center" />
+                        <Label x:Name="ErrorLabel" FontSize="13" TextColor="{DynamicResource Danger}"
+                               HorizontalOptions="Center" IsVisible="False" />
+
+                        <Button Text="{loc:T &quot;Додати підробіток&quot;}"
+                                Clicked="OnAddClicked"
+                                BackgroundColor="{DynamicResource Accent}"
+                                TextColor="{DynamicResource AccentOn}"
+                                FontAttributes="Bold"
+                                CornerRadius="14"
+                                HeightRequest="48" />
+                    </VerticalStackLayout>
+                </Border>
+
+                <!-- ЗАПИСИ -->
+                <Grid ColumnDefinitions="*,Auto" Margin="4,8,4,0">
+                    <Label Text="{loc:T &quot;ЗАПИСИ&quot;}" FontSize="12" TextColor="{DynamicResource TextMuted}" />
+                    <Label Grid.Column="1" x:Name="MonthTotalLabel" FontSize="12" FontAttributes="Bold"
+                           TextColor="{DynamicResource Accent}" />
+                </Grid>
+
+                <VerticalStackLayout x:Name="JobsList" Spacing="8" />
+
+                <Label x:Name="EmptyLabel"
+                       Text="{loc:T &quot;Ще немає записів підробітку&quot;}"
+                       TextColor="{DynamicResource TextFaint}"
+                       HorizontalOptions="Center" Margin="0,12" />
+
+            </VerticalStackLayout>
+        </ScrollView>
+
+        <Button Grid.Row="2" Text="{loc:T &quot;Закрити&quot;}"
+                Clicked="OnCloseClicked"
+                BackgroundColor="{DynamicResource Surface}"
+                TextColor="{DynamicResource TextPrimary}"
+                CornerRadius="14" HeightRequest="52" Margin="0,8,0,0" />
+    </Grid>
+</ContentPage>

@@ -225,6 +225,24 @@ public static class ShiftManager
         return null;
     }
 
+    // ---- Підробіток ----
+
+    public static void AddSideJob(SideJob job)
+    {
+        var jobs = ShiftStore.LoadSideJobs();
+        jobs.Add(job);
+        ShiftStore.SaveSideJobs(jobs);
+        PushWidget();   // віджет він не чіпає, але екрани статистики й журналу оновляться
+    }
+
+    public static void DeleteSideJob(Guid id)
+    {
+        var jobs = ShiftStore.LoadSideJobs();
+        if (jobs.RemoveAll(j => j.Id == id) == 0) return;
+        ShiftStore.SaveSideJobs(jobs);
+        PushWidget();
+    }
+
     // ---- Резервна копія ----
 
     public static void RestoreAll(BackupData data)
@@ -233,6 +251,7 @@ public static class ShiftManager
         ShiftStore.SaveLog(data.Log);
         ShiftStore.SaveExtraItems(data.Items);
         ShiftStore.SaveExtraTicks(data.Ticks);
+        ShiftStore.SaveSideJobs(data.SideJobs ?? new List<SideJob>());   // у старих копіях підробітку ще не було
 
         SyncSchedule();
         PushWidget();

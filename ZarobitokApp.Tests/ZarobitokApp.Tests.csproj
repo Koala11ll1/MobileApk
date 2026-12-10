@@ -17,6 +17,7 @@
     <Compile Include="..\ZarobitokApp\Services\ShiftEditing.cs" />
     <Compile Include="..\ZarobitokApp\Services\Input.cs" />
     <Compile Include="..\ZarobitokApp\Services\TicksIndex.cs" />
+    <Compile Include="..\ZarobitokApp\Services\SideJobs.cs" />
     <Compile Include="..\ZarobitokApp\Services\CrashLog.cs" />
     <Compile Include="..\ZarobitokApp\Services\ReportBuilder.cs" />
     <Compile Include="..\ZarobitokApp\Services\ReportRows.cs" />

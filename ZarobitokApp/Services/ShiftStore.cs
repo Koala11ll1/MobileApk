@@ -117,6 +117,28 @@ public static class ShiftStore
     public static void SaveExtraItems(List<ExtraItem> items)
         => WriteKey(KeyExtraItems, JsonSerializer.Serialize(items, JsonOpts));
 
+    // ---- Підробіток (окремі записи поза основною зміною) ----
+
+    private const string KeySideJobs = "side_jobs_json";
+
+    public static List<SideJob> LoadSideJobs()
+    {
+        var raw = ReadKey(KeySideJobs);
+        if (string.IsNullOrWhiteSpace(raw)) return new List<SideJob>();
+
+        try
+        {
+            return JsonSerializer.Deserialize<List<SideJob>>(raw, JsonOpts) ?? new List<SideJob>();
+        }
+        catch (JsonException)
+        {
+            return new List<SideJob>();
+        }
+    }
+
+    public static void SaveSideJobs(List<SideJob> jobs)
+        => WriteKey(KeySideJobs, JsonSerializer.Serialize(jobs, JsonOpts));
+
     // ---- Тіки (+1/-1 по типу допзаробітку, з міткою часу) ----
 
     private const string KeyExtraTicks = "extra_ticks_json";

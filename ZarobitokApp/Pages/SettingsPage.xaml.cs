@@ -310,7 +310,8 @@ public partial class SettingsPage : ContentPage
     private async void OnBackupClicked(object? sender, EventArgs e)
     {
         var json = DataExport.ToBackupJson(
-            ShiftStore.Load(), ShiftStore.LoadLog(), ShiftStore.LoadExtraItems(), ShiftStore.LoadExtraTicks());
+            ShiftStore.Load(), ShiftStore.LoadLog(), ShiftStore.LoadExtraItems(), ShiftStore.LoadExtraTicks(),
+            ShiftStore.LoadSideJobs());
         await ShareTextFileAsync($"zarobitok-backup-{DateTime.Today:yyyy-MM-dd}.json", json, L.T("Резервна копія"));
     }
 

@@ -12,7 +12,8 @@ public sealed record BackupData(
     ShiftState State,
     List<ShiftLogEntry> Log,
     List<ExtraItem> Items,
-    List<ExtraTick> Ticks);
+    List<ExtraTick> Ticks,
+    List<SideJob>? SideJobs = null);   // з'явився пізніше — старі копії без нього теж відновлюються
 
 /// <summary>Експорт у CSV і резервна копія в JSON. Без залежностей від MAUI.</summary>
 public static class DataExport
@@ -22,8 +23,9 @@ public static class DataExport
     private static readonly JsonSerializerOptions Json = new() { WriteIndented = true };
 
     public static string ToBackupJson(
-        ShiftState state, List<ShiftLogEntry> log, List<ExtraItem> items, List<ExtraTick> ticks)
-        => JsonSerializer.Serialize(new BackupData(CurrentVersion, state, log, items, ticks), Json);
+        ShiftState state, List<ShiftLogEntry> log, List<ExtraItem> items, List<ExtraTick> ticks,
+        List<SideJob>? sideJobs = null)
+        => JsonSerializer.Serialize(new BackupData(CurrentVersion, state, log, items, ticks, sideJobs ?? new List<SideJob>()), Json);
 
     /// <summary>
     /// Розбирає й перевіряє резервну копію. Повертає null, якщо файл не наш,
@@ -45,6 +47,9 @@ public static class DataExport
                 || s.NightStartHour is < 0 or > 23
                 || s.NightEndHour is < 0 or > 23
                 || s.ReminderMinutes is < 0 or >= 24 * 60)
+                return null;
+
+            if (data.SideJobs is { } jobs && !jobs.All(SideJobs.IsValid))
                 return null;
 
             return data;

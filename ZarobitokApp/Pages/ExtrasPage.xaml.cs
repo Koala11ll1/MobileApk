@@ -73,6 +73,7 @@ public partial class ExtrasPage : ContentPage
     private void Refresh()
     {
         _shownVersion = ShiftManager.Version;
+        UpdateSideJobsButton();
         var s = ShiftStore.Load();
         var items = ShiftStore.LoadExtraItems();
         var ticks = ShiftStore.LoadExtraTicks();
@@ -203,4 +204,19 @@ public partial class ExtrasPage : ContentPage
         ShiftManager.Tick(row.Id, -1);
         Refresh();
     }
+
+    // ---- Підробіток ----
+
+    private void UpdateSideJobsButton()
+    {
+        var s = ShiftStore.Load();
+        var today = DateTime.Today;
+        var month = SideJobs.ForMonth(ShiftStore.LoadSideJobs(), today.Year, today.Month);
+        SideJobsButton.Text = month.Count > 0
+            ? L.F("＋ Підробіток  ·  цей місяць {0}", EarningsCalculator.Format(month.Total, s.Currency))
+            : L.T("＋ Підробіток (окрема робота)");
+    }
+
+    private async void OnSideJobsClicked(object? sender, EventArgs e)
+        => await Navigation.PushModalAsync(new SideJobsPage());
 }

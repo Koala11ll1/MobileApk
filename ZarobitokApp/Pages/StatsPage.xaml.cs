@@ -116,6 +116,11 @@ public partial class StatsPage : ContentPage
             CompareLabel.Text = L.T("За попередній місяць даних немає");
         }
 
+        var side = SideJobs.ForMonth(ShiftStore.LoadSideJobs(), _month.Year, _month.Month);
+        SideJobsLabel.IsVisible = side.Count > 0;
+        SideJobsLabel.Text = L.F("Підробіток: {0} ({1:0.##} год)\nРазом з підробітком: {2}",
+            EarningsCalculator.Format(side.Total, s.Currency), side.Hours, EarningsCalculator.Format(month.Total + side.Total, s.Currency));
+
         PerHourLabel.Text = month.Shifts > 0 ? EarningsCalculator.Format(month.PerHour, s.Currency) : "—";
         PerShiftLabel.Text = month.Shifts > 0 ? EarningsCalculator.Format(month.PerShift, s.Currency) : "—";
         PerDayLabel.Text = month.ShiftDays > 0

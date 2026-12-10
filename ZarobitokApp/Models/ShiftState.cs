@@ -125,3 +125,20 @@ public sealed record ExtraTick(
     DateTime AtUtc,
     int Delta,
     decimal? UnitPrice = null);
+
+/// <summary>
+/// Підробіток — окрема робота поза основною (інше місце, інша ставка). Записується вручну
+/// одним рядком на день: скільки годин і скільки платять за годину. Основну зміну, її лічильник,
+/// ставку й віджет не чіпає, а в статистиці йде окремим рядком.
+/// Date — календарний день (місцевий, без часу).
+/// </summary>
+public sealed record SideJob(
+    Guid Id,
+    DateTime Date,
+    string Title,
+    decimal Hours,
+    decimal RatePerHour)
+{
+    [JsonIgnore]
+    public decimal Earned => Math.Round(Hours * RatePerHour, 2, MidpointRounding.AwayFromZero);
+}
