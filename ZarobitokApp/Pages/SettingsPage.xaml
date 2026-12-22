@@ -316,7 +316,11 @@
                             BackgroundColor="{DynamicResource Surface}" TextColor="{DynamicResource TextPrimary}"
                             CornerRadius="12" HeightRequest="48" />
 
-                    <Button Text="{loc:T &quot;Зберегти резервну копію&quot;}" Clicked="OnBackupClicked"
+                    <Button x:Name="SaveBackupButton" Text="{loc:T &quot;Зберегти копію на телефон&quot;}" Clicked="OnSaveBackupClicked"
+                            BackgroundColor="{DynamicResource Surface}" TextColor="{DynamicResource TextPrimary}"
+                            CornerRadius="12" HeightRequest="48" />
+
+                    <Button Text="{loc:T &quot;Надіслати резервну копію&quot;}" Clicked="OnBackupClicked"
                             BackgroundColor="{DynamicResource Surface}" TextColor="{DynamicResource TextPrimary}"
                             CornerRadius="12" HeightRequest="48" />
 

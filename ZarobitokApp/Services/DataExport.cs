@@ -22,6 +22,10 @@ public static class DataExport
 
     private static readonly JsonSerializerOptions Json = new() { WriteIndented = true };
 
+    /// <summary>Ім'я з часом: кілька копій за день не плутаються й сортуються за датою.</summary>
+    public static string BackupFileName(DateTime local)
+        => $"zarobitok-backup-{local.ToString("yyyy-MM-dd-HHmmss", CultureInfo.InvariantCulture)}.json";
+
     public static string ToBackupJson(
         ShiftState state, List<ShiftLogEntry> log, List<ExtraItem> items, List<ExtraTick> ticks,
         List<SideJob>? sideJobs = null)

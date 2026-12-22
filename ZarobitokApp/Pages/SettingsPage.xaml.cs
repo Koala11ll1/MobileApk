@@ -29,6 +29,9 @@ public partial class SettingsPage : ContentPage
         // Назви мов — рідною мовою, щоб їх можна було знайти, навіть якщо інтерфейс не зрозумілий.
         LanguagePicker.ItemsSource = new[] { "Українська", "English", L.T("Як у системи") };
         GracePicker.ItemsSource = new[] { L.T("Одразу"), L.T("Через 1 хвилину"), L.T("Через 5 хвилин") };
+
+        // До Android 10 запис у «Завантаження» потребує дозволу на все сховище — там лишається «Надіслати».
+        SaveBackupButton.IsVisible = OperatingSystem.IsAndroidVersionAtLeast(29);
     }
 
     private int _shownVersion = -1;
@@ -314,12 +317,34 @@ public partial class SettingsPage : ContentPage
         await ShareTextFileAsync($"zarobitok-{DateTime.Today:yyyy-MM-dd}.csv", csv, L.T("Експорт змін"));
     }
 
+    private static string BackupJson() => DataExport.ToBackupJson(
+        ShiftStore.Load(), ShiftStore.LoadLog(), ShiftStore.LoadExtraItems(), ShiftStore.LoadExtraTicks(),
+        ShiftStore.LoadSideJobs());
+
+    /// <summary>Копія одразу у «Завантаження», без меню «Поділитися».</summary>
+    private async void OnSaveBackupClicked(object? sender, EventArgs e)
+    {
+#if ANDROID
+        if (!OperatingSystem.IsAndroidVersionAtLeast(29)) return;   // кнопки там немає, див. конструктор
+
+        try
+        {
+            var name = DataExport.BackupFileName(DateTime.Now);
+            ZarobitokApp.Platforms.Android.DownloadsWriter.WriteText(name, "application/json", BackupJson());
+            await DisplayAlert(L.T("Копію збережено"), L.F("Файл {0} лежить у папці «Завантаження» (Download).", name), "OK");
+        }
+        catch (Exception ex)
+        {
+            await DisplayAlert(L.T("Не вдалося зберегти копію"), ex.Message, "OK");
+        }
+#else
+        await Task.CompletedTask;
+#endif
+    }
+
     private async void OnBackupClicked(object? sender, EventArgs e)
     {
-        var json = DataExport.ToBackupJson(
-            ShiftStore.Load(), ShiftStore.LoadLog(), ShiftStore.LoadExtraItems(), ShiftStore.LoadExtraTicks(),
-            ShiftStore.LoadSideJobs());
-        await ShareTextFileAsync($"zarobitok-backup-{DateTime.Today:yyyy-MM-dd}.json", json, L.T("Резервна копія"));
+        await ShareTextFileAsync(DataExport.BackupFileName(DateTime.Now), BackupJson(), L.T("Резервна копія"));
     }
 
     private async void OnRestoreClicked(object? sender, EventArgs e)

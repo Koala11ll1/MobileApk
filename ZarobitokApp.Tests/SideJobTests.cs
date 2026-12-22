@@ -167,4 +167,14 @@ public class SideJobTests
         Assert.Null(RoundTrip(Backup(log: new() { new(t, t.AddHours(-1), 100m, 0m) })));
         Assert.Null(RoundTrip(Backup() with { SideJobs = new() { null! } }));
     }
+
+    [Fact]
+    public void Backup_file_names_are_unique_within_a_day_and_sort_by_time()
+    {
+        var morning = DataExport.BackupFileName(new DateTime(2026, 12, 22, 9, 5, 7));
+        var evening = DataExport.BackupFileName(new DateTime(2026, 12, 22, 21, 5, 7));
+
+        Assert.Equal("zarobitok-backup-2026-12-22-090507.json", morning);
+        Assert.True(string.CompareOrdinal(morning, evening) < 0);
+    }
 }
