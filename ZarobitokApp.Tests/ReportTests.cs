@@ -131,4 +131,32 @@ public class ReportTests : IDisposable
         Assert.Contains("9:00 AM–5:00 PM", text);
         Assert.DoesNotContain("Звіт", text);
     }
+
+    [Fact]
+    public void Side_jobs_get_their_own_table_and_do_not_mix_into_the_main_total()
+    {
+        SideJob Job(int month, int day) => new(Guid.NewGuid(), new DateTime(2026, month, day), "Ремонт", 2.5m, 200m);
+        var d = ReportBuilder.Build(new[] { Shift(3, 2, 9, 17) }, Array.Empty<ExtraItem>(), Array.Empty<ExtraTick>(),
+            new DateTime(2026, 3, 1), new DateTime(2026, 3, 31), 0, new[] { Job(3, 31), Job(3, 1), Job(4, 1) });
+
+        Assert.Equal(800m, d.Total);
+        Assert.Equal(1000m, d.SidePay);
+
+        var rows = ReportRows.Build(d, "₴", false);
+        var text = string.Join("\n", rows.Select(r => string.Join(" | ", r.Cells)));
+        Assert.Contains("Разом з підробітком | 1800.00 ₴", text);
+        Assert.Contains("01.03.2026 | Ремонт | 2:30 | 200 | 500.00 ₴", text);
+        Assert.All(rows.Where(r => r.Weights is not null), r => Assert.Equal(r.Weights!.Length, r.Cells.Length));
+    }
+
+    [Fact]
+    public void Period_with_only_side_jobs_still_makes_a_report()
+    {
+        var d = ReportBuilder.Build(Array.Empty<ShiftLogEntry>(), Array.Empty<ExtraItem>(), Array.Empty<ExtraTick>(),
+            new DateTime(2026, 3, 1), new DateTime(2026, 3, 31), 0,
+            new[] { new SideJob(Guid.NewGuid(), new DateTime(2026, 3, 5), "Ремонт", 4, 100m) });
+
+        Assert.False(d.IsEmpty);
+        Assert.Contains(ReportRows.Build(d, "₴", false), r => r.Kind == RowKind.TableRow && r.Cells[1] == "Ремонт");
+    }
 }

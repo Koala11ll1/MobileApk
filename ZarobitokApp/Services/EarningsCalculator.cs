@@ -49,6 +49,23 @@ public static class EarningsCalculator
         => t.Delta * (t.UnitPrice ?? priceById.GetValueOrDefault(t.ItemId, 0m));
 
     /// <summary>
+    /// За якою ціною зняти одиницю («−1»): за тією, за якою додали останню ще не зняту в цьому проміжку.
+    /// Поточна ціна типу — лише коли знімати нема чого.
+    /// </summary>
+    public static decimal PriceForRemoval(
+        IEnumerable<ExtraTick> ticks, Guid itemId, DateTime fromUtc, DateTime toUtc, decimal currentPrice)
+    {
+        var own = ticks.Where(t => t.ItemId == itemId && t.AtUtc >= fromUtc && t.AtUtc <= toUtc).ToList();
+        var left = own.GroupBy(t => t.UnitPrice ?? currentPrice).ToDictionary(g => g.Key, g => g.Sum(t => t.Delta));
+
+        // Сховище тримає новіші тіки першими, а сортування стабільне — за однакового часу виграє новіший.
+        foreach (var t in own.Where(t => t.Delta > 0).OrderByDescending(t => t.AtUtc))
+            if (left[t.UnitPrice ?? currentPrice] > 0) return t.UnitPrice ?? currentPrice;
+
+        return currentPrice;
+    }
+
+    /// <summary>
     /// Сума тіків допзаробітку в проміжку [fromUtc, toUtc]. Ціна береться зі знімка
     /// в самому тіку, тож зміна ціни типу не переписує минуле.
     /// </summary>

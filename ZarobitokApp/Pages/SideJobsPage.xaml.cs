@@ -51,8 +51,8 @@ public partial class SideJobsPage : ContentPage
     private void UpdatePreview()
     {
         ErrorLabel.IsVisible = false;
-        PreviewLabel.Text = SideJobs.TryParseHours(HoursEntry.Text, out var h) && Input.TryDecimal(RateEntry.Text, out var r) && h > 0
-            ? L.F("= {0}", EarningsCalculator.Format(Math.Round(h * r, 2, MidpointRounding.AwayFromZero), _currency))
+        PreviewLabel.Text = SideJobs.Preview(HoursEntry.Text, RateEntry.Text) is { } sum
+            ? L.F("= {0}", EarningsCalculator.Format(sum, _currency))
             : string.Empty;
     }
 

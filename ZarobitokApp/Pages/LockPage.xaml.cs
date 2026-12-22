@@ -30,9 +30,6 @@ public partial class LockPage : ContentPage
     private bool _bioTried;
     private bool _finished;
 
-    /// <summary>Замок уже на екрані — повторно його не показуємо.</summary>
-    public static bool IsShowing { get; private set; }
-
     private int MaxLength => _mode == LockMode.Create ? PinLock.MaxLength : AppLock.Current.PinLength;
 
     /// <param name="asModal">Замок відкрито модально поверх застосунку (а не як корінь вікна) — після успіху його треба закрити.</param>
@@ -139,7 +136,6 @@ public partial class LockPage : ContentPage
         UiTiming.RunLater(TimeSpan.FromMilliseconds(120), ZarobitokApp.Platforms.Android.SystemBars.Apply);
 #endif
 
-        IsShowing = true;
         StartLockoutTimerIfNeeded();
 
         if (_mode == LockMode.Unlock && !_bioTried && _bioButton is { IsVisible: true })
@@ -262,7 +258,6 @@ public partial class LockPage : ContentPage
     {
         if (_finished) return;
         _finished = true;
-        IsShowing = false;
         _timer?.Stop();
         ThemeManager.Changed -= ApplyColors;
 

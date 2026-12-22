@@ -311,7 +311,7 @@ public class ShiftEditingTests
         var moved = ShiftEditing.MoveTicks(new[] { inside, late, other }, T(9), T(17), T(9), T(14));
 
         Assert.Equal(T(10), moved[0].AtUtc);
-        Assert.Equal(T(14), moved[1].AtUtc);
+        Assert.Equal(T(14).AddTicks(-1), moved[1].AtUtc);   // на мить усередині, не на самій межі
         Assert.Equal(T(20), moved[2].AtUtc);
     }
 

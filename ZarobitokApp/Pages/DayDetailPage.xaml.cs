@@ -147,7 +147,7 @@ public partial class DayDetailPage : ContentPage
     {
         if (sender is not Button { CommandParameter: ExtraEditRow row } || _editableRange is not { } range) return;
 
-        ShiftManager.TickAt(row.Id, +1, range.to);
+        ShiftManager.TickInShift(row.Id, +1, range.from, range.to);
         _ticks = ShiftStore.LoadExtraTicks();
         Render();
     }
@@ -157,7 +157,7 @@ public partial class DayDetailPage : ContentPage
         if (sender is not Button { CommandParameter: ExtraEditRow row } || _editableRange is not { } range) return;
         if (row.Count <= 0) return;
 
-        ShiftManager.TickAt(row.Id, -1, range.to);
+        ShiftManager.TickInShift(row.Id, -1, range.from, range.to);
         _ticks = ShiftStore.LoadExtraTicks();
         Render();
     }

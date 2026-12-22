@@ -30,31 +30,45 @@ public static class ShiftManager
 
     public static ShiftState Current => ShiftStore.Load();
 
-    public static void StartShift() => StartShiftAt(DateTime.UtcNow);
+    public static string? StartShift() => StartShiftAt(DateTime.UtcNow);
 
-    /// <summary>Почати зміну заднім числом — коли забув натиснути вчасно.</summary>
-    public static void StartShiftAt(DateTime startedAtUtc)
+    /// <summary>Почати зміну заднім числом — коли забув натиснути вчасно. Повертає текст помилки або null.</summary>
+    public static string? StartShiftAt(DateTime startedAtUtc)
     {
         var s = ShiftStore.Load();
-        if (s.IsRunning) return;
+        if (s.IsRunning) return null;
 
-        s.StartedAtUtc = startedAtUtc;
+        var (start, error) = ShiftEditing.ResolveStart(ShiftStore.LoadLog(), startedAtUtc, DateTime.UtcNow);
+        if (error is not null) return error;
+
+        s.StartedAtUtc = start;
         ShiftStore.Save(s);
 
         SyncSchedule();
         PushWidget();
+        return null;
     }
 
-    /// <summary>Пересунути час початку вже запущеної зміни.</summary>
-    public static void SetShiftStart(DateTime startedAtUtc)
+    /// <summary>Пересунути час початку вже запущеної зміни. Повертає текст помилки або null.</summary>
+    public static string? SetShiftStart(DateTime startedAtUtc)
     {
         var s = ShiftStore.Load();
-        if (!s.IsRunning) return;
+        if (!s.IsRunning) return null;
 
-        s.StartedAtUtc = startedAtUtc;
+        var now = DateTime.UtcNow;
+        var (start, error) = ShiftEditing.ResolveStart(ShiftStore.LoadLog(), startedAtUtc, now);
+        if (error is not null) return error;
+
+        // Допзаробіток, уже доданий у цій зміні, лишається з нею, навіть якщо початок пересунули пізніше.
+        ShiftStore.SaveExtraTicks(ShiftEditing.MoveTicks(
+            ShiftStore.LoadExtraTicks(), s.StartedAtUtc!.Value, now, start, now));
+
+        s.StartedAtUtc = start;
         ShiftStore.Save(s);
 
+        SyncSchedule();   // разом із початком зсунувся й кінець — будильник сповіщення теж
         PushWidget();
+        return null;
     }
 
     /// <summary>
@@ -75,7 +89,13 @@ public static class ShiftManager
 
         // Кінець — момент, коли план вичерпано, а не "зараз": якщо телефон
         // спав, перевірка могла спрацювати години після плану.
-        StopShift(EarningsCalculator.PlannedEnd(s));
+        var end = EarningsCalculator.PlannedEnd(s);
+        StopShift(end);
+
+#if ANDROID
+        // Сповіщаємо тут, а не в будильнику: зміну міг першим завершити екран чи віджет.
+        if (s.NotifyShiftEnd) NotificationHelper.ShowShiftEnd(Application.Context, end);
+#endif
         return true;
     }
 
@@ -93,7 +113,7 @@ public static class ShiftManager
         var earned = EarningsCalculator.EarnedThisShift(s, now);
 
         ShiftStore.AppendLog(new ShiftLogEntry(
-            s.StartedAtUtc!.Value, now, s.RatePerHour, earned, s.UnpaidBreakMinutes));
+            s.StartedAtUtc!.Value, now, s.RatePerHour, earned, s.UnpaidBreakMinutes, RateRules.Of(s)));
 
         s.StartedAtUtc = null;
         ShiftStore.Save(s);
@@ -168,15 +188,23 @@ public static class ShiftManager
         var s = ShiftStore.Load();
         if (!s.IsRunning) return;
 
-        AddTick(itemId, delta, DateTime.UtcNow);
+        var now = DateTime.UtcNow;
+        AddTick(itemId, delta, now, s.StartedAtUtc!.Value, now);
     }
 
-    /// <summary>+1/-1 по типу допзаробітку заднім числом, для вже завершеної зміни.</summary>
-    public static void TickAt(Guid itemId, int delta, DateTime atUtc) => AddTick(itemId, delta, atUtc);
+    /// <summary>+1/-1 по типу допзаробітку заднім числом, для вже завершеної зміни [startUtc, endUtc].</summary>
+    public static void TickInShift(Guid itemId, int delta, DateTime startUtc, DateTime endUtc)
+        => AddTick(itemId, delta, ShiftEditing.LastMomentOf(endUtc), startUtc, endUtc);
 
-    private static void AddTick(Guid itemId, int delta, DateTime atUtc)
+    private static void AddTick(Guid itemId, int delta, DateTime atUtc, DateTime shiftStartUtc, DateTime shiftEndUtc)
     {
         var price = ShiftStore.LoadExtraItems().FirstOrDefault(i => i.Id == itemId)?.UnitPrice;
+
+        // «−1» знімає одиницю за тією ціною, за якою її додали, а не за нинішньою.
+        if (delta < 0 && price is { } current)
+            price = EarningsCalculator.PriceForRemoval(
+                ShiftStore.LoadExtraTicks(), itemId, shiftStartUtc, shiftEndUtc, current);
+
         ShiftStore.AddExtraTick(new ExtraTick(Guid.NewGuid(), itemId, atUtc, delta, price));
         PushWidget();
     }
@@ -196,10 +224,14 @@ public static class ShiftManager
         if (error is not null) return error;
 
         var breakMinutes = ShiftEditing.BreakOf(old);
-        var earned = EarningsCalculator.EarnedForRange(
-            ShiftEditing.RatesFor(s, old.RatePerHour), startUtc, endUtc, breakMinutes);
+        var rates = ShiftEditing.RatesFor(s, old);
+        var earned = EarningsCalculator.EarnedForRange(rates, startUtc, endUtc, breakMinutes);
 
-        log[i] = old with { StartedAtUtc = startUtc, EndedAtUtc = endUtc, Earned = earned, BreakMinutes = breakMinutes };
+        log[i] = old with
+        {
+            StartedAtUtc = startUtc, EndedAtUtc = endUtc, Earned = earned,
+            BreakMinutes = breakMinutes, Rules = RateRules.Of(rates)
+        };
         ShiftStore.SaveLog(log.OrderByDescending(e => e.EndedAtUtc).ToList());
         ShiftStore.SaveExtraTicks(ShiftEditing.MoveTicks(
             ShiftStore.LoadExtraTicks(), old.StartedAtUtc, old.EndedAtUtc, startUtc, endUtc));
@@ -218,11 +250,18 @@ public static class ShiftManager
         if (error is not null) return error;
 
         var earned = EarningsCalculator.EarnedForRange(s, startUtc, endUtc, s.UnpaidBreakMinutes);
-        log.Add(new ShiftLogEntry(startUtc, endUtc, s.RatePerHour, earned, s.UnpaidBreakMinutes));
+        log.Add(new ShiftLogEntry(startUtc, endUtc, s.RatePerHour, earned, s.UnpaidBreakMinutes, RateRules.Of(s)));
         ShiftStore.SaveLog(log.OrderByDescending(e => e.EndedAtUtc).ToList());
 
         PushWidget();
         return null;
+    }
+
+    /// <summary>Розводить тіки, які старі версії (або стара копія) лишили рівно на межі змін.</summary>
+    public static void SettleTicks()
+    {
+        if (ShiftEditing.SettleTicks(ShiftStore.LoadExtraTicks(), ShiftStore.LoadLog()) is { } settled)
+            ShiftStore.SaveExtraTicks(settled);
     }
 
     // ---- Підробіток ----
@@ -252,6 +291,7 @@ public static class ShiftManager
         ShiftStore.SaveExtraItems(data.Items);
         ShiftStore.SaveExtraTicks(data.Ticks);
         ShiftStore.SaveSideJobs(data.SideJobs ?? new List<SideJob>());   // у старих копіях підробітку ще не було
+        SettleTicks();
 
         SyncSchedule();
         PushWidget();

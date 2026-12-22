@@ -272,24 +272,31 @@ public partial class SettingsPage : ContentPage
 
         // Тему застосовуємо лише коли вона справді змінилась — це перемальовує екрани.
         var saved = ShiftStore.Load();
-        var theme = ThemeManager.Normalize(saved.Theme);
-        if (theme != _appliedTheme)
-        {
-            _appliedTheme = theme;
-            ThemeManager.Apply(theme);
-        }
-
-        // Мова: тексти беруться під час створення сторінок, тож перебудовуємо інтерфейс.
-        var language = L.Normalize(saved.Language);
-        if (language != _appliedLanguage)
-        {
-            _appliedLanguage = language;
-            L.Use(language);
-            AppTabs.Rebuild();
-        }
+        ApplyTheme(saved.Theme);
+        ApplyLanguage(saved.Language);
 
         // UpdateSettings підняв версію даних, але поля вже відповідають збереженому.
         _shownVersion = ShiftManager.Version;
+    }
+
+    private void ApplyTheme(string? mode)
+    {
+        var theme = ThemeManager.Normalize(mode);
+        if (theme == _appliedTheme) return;
+
+        _appliedTheme = theme;
+        ThemeManager.Apply(theme);
+    }
+
+    /// <summary>Тексти беруться під час створення сторінок, тож нова мова перебудовує інтерфейс.</summary>
+    private void ApplyLanguage(string? code)
+    {
+        var language = L.Normalize(code);
+        if (language == _appliedLanguage) return;
+
+        _appliedLanguage = language;
+        L.Use(language);
+        AppTabs.Rebuild();
     }
 
     private static void ApplyOptionalRate(string? text, Action<decimal?> set)
@@ -303,7 +310,7 @@ public partial class SettingsPage : ContentPage
     private async void OnExportCsvClicked(object? sender, EventArgs e)
     {
         var s = ShiftStore.Load();
-        var csv = DataExport.ToCsv(ShiftStore.LoadLog(), ShiftStore.LoadExtraItems(), ShiftStore.LoadExtraTicks(), s.Currency);
+        var csv = DataExport.ToCsv(ShiftStore.LoadLog(), ShiftStore.LoadExtraItems(), ShiftStore.LoadExtraTicks(), s.Currency, ShiftStore.LoadSideJobs());
         await ShareTextFileAsync($"zarobitok-{DateTime.Today:yyyy-MM-dd}.csv", csv, L.T("Експорт змін"));
     }
 
@@ -339,9 +346,16 @@ public partial class SettingsPage : ContentPage
             L.T("Замінити"), L.T("Скасувати"));
         if (!ok) return;
 
+        var languageBefore = _appliedLanguage;
         ShiftManager.RestoreAll(data);
+        ApplyTheme(data.State.Theme);
         FillFields();   // підтягнути відновлені значення в поля
         await DisplayAlert(L.T("Готово"), L.T("Дані відновлено."), "OK");
+
+        // Наприкінці: зміна мови перезапускає екран і закрила б повідомлення. FillFields уже записав
+        // мову з копії як застосовану, тому порівнюємо з тією, що була до відновлення.
+        _appliedLanguage = languageBefore;
+        ApplyLanguage(data.State.Language);
     }
 
     private async Task ShareTextFileAsync(string fileName, string content, string title)

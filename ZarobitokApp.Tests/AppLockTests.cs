@@ -169,4 +169,21 @@ public class AppLockStateTests
         s.Disable();
         Assert.False(s.BiometricEnabled);   // вимкнення замка скидає і біометрію
     }
+
+    [Fact]
+    public void Our_own_restart_does_not_lock_but_a_real_absence_does()
+    {
+        var now = new DateTime(2026, 3, 1, 12, 0, 0, DateTimeKind.Utc);
+        var state = new AppLockState(new MemoryKeyValueStore()) { GraceMinutes = 0 };
+        state.SetPin("1234");
+
+        state.MarkBackgrounded(now);
+        state.ForgetBackgrounded();   // перезапуск активності після зміни мови
+        Assert.False(state.ShouldRelock(now.AddMinutes(10)));
+        Assert.True(state.IsUnlocked);
+
+        state.MarkBackgrounded(now);
+        Assert.True(state.ShouldRelock(now.AddMinutes(10)));
+        Assert.False(state.IsUnlocked);
+    }
 }

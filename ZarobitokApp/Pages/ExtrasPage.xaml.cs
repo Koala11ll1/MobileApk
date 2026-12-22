@@ -115,7 +115,7 @@ public partial class ExtrasPage : ContentPage
         var label = LabelEntry.Text?.Trim();
         if (string.IsNullOrWhiteSpace(label)) return;
 
-        if (!Input.TryDecimal(PriceEntry.Text, out var price) || price <= 0) return;
+        if (!Input.TryDecimal(PriceEntry.Text, out var price) || price is <= 0 or > Limits.MaxPrice) return;
 
         var existing = ShiftStore.LoadExtraItems()
             .FirstOrDefault(i => string.Equals(i.Label, label, StringComparison.OrdinalIgnoreCase));
@@ -155,7 +155,7 @@ public partial class ExtrasPage : ContentPage
                 var text = await DisplayPromptAsync(
                     row.Label, L.T("Нова ціна за одиницю. Минулі підрахунки не зміняться."),
                     L.T("Зберегти"), L.T("Скасувати"), keyboard: Keyboard.Numeric, initialValue: row.Price.ToString("0.##"));
-                if (!Input.TryDecimal(text, out var price) || price <= 0) return;
+                if (!Input.TryDecimal(text, out var price) || price is <= 0 or > Limits.MaxPrice) return;
                 ShiftManager.UpdateExtraItem(row.Id, row.Label, price);
                 break;
             }

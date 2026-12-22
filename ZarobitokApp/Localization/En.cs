@@ -260,5 +260,9 @@ internal static class En
         ["Цей місяць"] = "This month",
         ["Цей рік"] = "This year",
         ["Час"] = "Time",
+        ["Разом з підробітком"] = "Total with side job",
+        ["Назва"] = "Name",
+        ["За {0:dd.MM} зароблено {1}"] = "Earned on {0:dd.MM}: {1}",
+        ["Дата;Підробіток;Годин;Ставка ({0}/год);Разом"] = "Date;Side job;Hours;Rate ({0}/h);Total",
     };
 }

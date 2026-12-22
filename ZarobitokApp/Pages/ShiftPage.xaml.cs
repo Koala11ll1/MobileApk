@@ -179,25 +179,32 @@ public partial class ShiftPage : ContentPage
         SyncTicking(s.IsRunning);
     }
 
-    private void OnToggleClicked(object? sender, EventArgs e)
+    private async void OnToggleClicked(object? sender, EventArgs e)
     {
+        string? error = null;
         if (ShiftStore.Load().IsRunning) ShiftManager.StopShift();
-        else ShiftManager.StartShiftAt(ToUtcStart(StartTimePicker.Time));
+        else error = ShiftManager.StartShiftAt(ToUtcStart(StartTimePicker.Time));
 
         ReloadCaches();
         LoadStartTimeIntoUi();
         Refresh();
+
+        if (error is not null) await DisplayAlert(L.T("Не збережено"), error, "OK");
     }
 
-    private void OnStartTimeChanged(object? sender, PropertyChangedEventArgs e)
+    private async void OnStartTimeChanged(object? sender, PropertyChangedEventArgs e)
     {
         if (_loading || e.PropertyName != TimePicker.TimeProperty.PropertyName) return;
 
         // Поки зміна не запущена, пікер — просто заготовка на майбутній старт.
         if (!ShiftStore.Load().IsRunning) return;
 
-        ShiftManager.SetShiftStart(ToUtcStart(StartTimePicker.Time));
+        var error = ShiftManager.SetShiftStart(ToUtcStart(StartTimePicker.Time));
+        ReloadCaches();
+        if (error is not null) LoadStartTimeIntoUi();   // повернути в пікер справжній початок
         Refresh();
+
+        if (error is not null) await DisplayAlert(L.T("Не збережено"), error, "OK");
     }
 
     /// <summary>

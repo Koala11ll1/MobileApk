@@ -150,7 +150,7 @@ public partial class StatsPage : ContentPage
 
     private async void OnPickMonthClicked(object? sender, EventArgs e)
     {
-        var months = StatsCalculator.MonthsWithData(ShiftStore.LoadLog(), DateTime.Today);
+        var months = StatsCalculator.MonthsWithData(ShiftStore.LoadLog(), DateTime.Today, ShiftStore.LoadSideJobs());
         var names = months.Select(m => $"{L.Months[m.Month - 1]} {m.Year}").ToArray();
 
         var choice = await DisplayActionSheet(L.T("Оберіть місяць"), L.T("Скасувати"), null, names);
@@ -188,9 +188,9 @@ public partial class StatsPage : ContentPage
             var s = ShiftStore.Load();
             var data = ReportBuilder.Build(
                 ShiftStore.LoadLog(), ShiftStore.LoadExtraItems(), ShiftStore.LoadExtraTicks(),
-                period.From, period.To, s.TaxPercent);
+                period.From, period.To, s.TaxPercent, ShiftStore.LoadSideJobs());
 
-            if (data.ShiftCount == 0)
+            if (data.IsEmpty)
             {
                 await DisplayAlert(L.T("Немає даних"), L.T("За цей період змін немає."), "OK");
                 return;

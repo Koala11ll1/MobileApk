@@ -10,8 +10,11 @@
     <!-- USE_BIOMETRIC: відбиток/обличчя для розблокування застосунку (за бажанням користувача). -->
     <uses-permission android:name="android.permission.USE_BIOMETRIC" />
 
+    <!-- Дані й хеш PIN не йдуть у Google-бекап і не переносяться на інший телефон самі:
+         для цього є резервна копія в налаштуваннях. На Android 12+ це задає dataExtractionRules. -->
     <application
-        android:allowBackup="true"
+        android:allowBackup="false"
+        android:dataExtractionRules="@xml/data_extraction_rules"
         android:icon="@mipmap/appicon"
         android:roundIcon="@mipmap/appicon_round"
         android:label="@string/app_name"
