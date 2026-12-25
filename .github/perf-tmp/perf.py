@@ -24,6 +24,20 @@ def gfx():
             'p90': int(g(r'90th percentile: (\d+)')), 'p95': int(g(r'95th percentile: (\d+)')), 'p99': int(g(r'99th percentile: (\d+)'))}
 
 
+def phases():
+    """Етапи останнього холодного старту, мс від створення процесу: прив'язка, onCreate, onResume, перший кадр."""
+    out, zero = {}, None
+    for l in adb('logcat', '-b', 'events', '-b', 'system', '-d', '-v', 'epoch').splitlines():
+        if PKG not in l: continue
+        m = re.match(r'\s*(\d+\.\d+)', l)
+        if not m: continue
+        t = float(m[1])
+        if 'am_proc_start' in l: zero, out = t, {}
+        for k, n in (('am_proc_bound', 'bound'), ('wm_on_create_called', 'create'), ('wm_on_resume_called', 'resume'), ('Displayed ' + PKG, 'shown')):
+            if k in l and zero and n not in out: out[n] = round((t - zero) * 1000)
+    return out
+
+
 def measure(label, ds):
     r = {}
     put_store(dataset(*{'small': (20, 3), 'big': (500, 10)}[ds]))
@@ -32,7 +46,7 @@ def measure(label, ds):
         o = sh(f'am start -S -W -n {ACT}'); m = re.search(r'TotalTime: (\d+)', o)
         if not m: print(o); raise SystemExit('no TotalTime')
         t.append(int(m[1])); time.sleep(3)
-    r['start_ms'] = round(st.median(t[1:])); r['start_all'] = t
+    r['start_ms'] = round(st.median(t[1:])); r['start_all'] = t; r['phases'] = phases()
     time.sleep(6); a = cpu(); r['start_cpu'], r['start_main'] = round(a[0]), round(a[1])
     r['tick_1s'] = delta(lambda: time.sleep(12), 13)
     r['pss_mb'] = round(int(re.search(r'TOTAL PSS:\s+(\d+)', sh(f'dumpsys meminfo {PKG}'))[1]) / 1024, 1)
@@ -66,8 +80,9 @@ def measure(label, ds):
 
 
 apks = dict(a.split('=', 1) for a in sys.argv[1:]); allr = {}
+install(apks['base']); put_store(dataset(20, 3)); [(sh(f'am start -S -W -n {ACT}'), time.sleep(3)) for _ in range(6)]   # розігріти емулятор
 for rnd in range(2):
-    for label, apk in apks.items():
+    for label, apk in (list(apks.items()) if rnd % 2 == 0 else list(apks.items())[::-1]):
         install(apk); adb('logcat', '-c')
         for ds in ('small', 'big'): allr.setdefault((label, ds), []).append(measure(label, ds))
 

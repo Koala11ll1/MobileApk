@@ -16,7 +16,6 @@ if [ "$1" = record ]; then
   python3 e2e.py record /tmp/apk/prof/app.apk /tmp/custom.aotprofile
   echo "=====PROFILE"; gzip -9c /tmp/custom.aotprofile | base64 -w 180; echo "=====END"; exit 0
 fi
-python3 e2e.py run base /tmp/apk/base/app.apk
-python3 e2e.py run new /tmp/apk/new/app.apk /tmp/apk/base/app.apk
-echo "===== DIFF"; python3 e2e.py diff base new
+if [ "$1" = e2e-base ]; then python3 e2e.py run base /tmp/apk/base/app.apk; fi
+if [ "$1" = e2e-new ]; then python3 e2e.py run new /tmp/apk/new/app.apk /tmp/apk/base/app.apk; fi   # оновлення поверх старої
 exit 0

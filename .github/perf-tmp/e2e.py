@@ -98,7 +98,17 @@ class Run:
                 self.lost += 1; print('  дотик загубився:', sign, was, flush=True)
 
     def prompt(self, value, ok):
-        e = self.d(className='android.widget.EditText', packageName=PKG); time.sleep(.8); e.set_text(value); self.tap(ok)
+        """Поле саме в тому вікні, де є кнопка ok: під діалогом видно ще й поля самої сторінки."""
+        import xml.etree.ElementTree as ET
+        for _ in range(12):
+            time.sleep(.8)
+            for win in ET.fromstring(self.d.dump_hierarchy()):
+                nodes = list(win.iter('node')); e = [n for n in nodes if n.get('class') == 'android.widget.EditText']
+                if len(e) == 1 and any(n.get('text') == ok for n in nodes):
+                    b = [int(x) for x in re.findall(r'\d+', e[0].get('bounds'))]; self.d.click((b[0] + b[2]) // 2, (b[1] + b[3]) // 2); time.sleep(.5)
+                    f = self.d(focused=True, className='android.widget.EditText', packageName=PKG); f.set_text(value); time.sleep(.4)
+                    self.tap(ok); return
+        raise RuntimeError('діалог із полем не знайдено: ' + ok)
 
     def step(self, name, f):
         try: f(); print(f'  ok   {name}', flush=True)
@@ -200,8 +210,8 @@ def scenario(label, apk, over=None, record=False):
     def look():
         tab('Параметри'); d(scrollable=True).scroll.to(text='Мова'); R.tap('Темна'); R.snap('theme_menu'); R.tap('Світла'); time.sleep(1.5); R.snap('light_set'); tab('Журнал'); time.sleep(2); R.snap('light_history'); R.tap('Календар'); R.snap('light_cal'); R.tap('Список')
         tab('Статистика'); time.sleep(1.5); R.snap('light_stats'); tab('Зміна'); R.snap('light_shift')
-        tab('Параметри'); d(scrollable=True).scroll.to(text='Українська'); R.tap('Українська'); R.tap('English'); time.sleep(6); R.snap('en_set'); R.tap('Shift'); R.snap('en_shift'); R.tap('Log'); time.sleep(2); R.snap('en_log'); R.tap('Stats'); time.sleep(2); R.snap('en_stats')
-        R.tap('Options'); d(scrollable=True).scroll.to(text='English'); R.tap('English'); R.tap('Українська'); time.sleep(6)
+        tab('Параметри'); d(scrollable=True).scroll.to(text='Українська'); R.tap('Українська'); R.tap('English'); time.sleep(6); R.snap('en_set'); R.tap('Shift'); R.snap('en_shift'); R.tap('Journal'); time.sleep(2); R.snap('en_log'); R.tap('Statistics'); time.sleep(2); R.snap('en_stats')
+        R.tap('Settings'); d(scrollable=True).scroll.to(text='English'); R.tap('English'); R.tap('Українська'); time.sleep(6)
         d(scrollable=True).scroll.to(text='Світла'); R.tap('Світла'); R.tap('Темна'); time.sleep(1.5); R.snap('dark_again')
     R.step('тема й мова', look)
 
