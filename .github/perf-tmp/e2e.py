@@ -326,6 +326,9 @@ def start_probe(*pairs):
         R.tap('Почати зміну'); say('«Почати»')
         t = pid(); a = cpu(); time.sleep(10); b = cpu(); d.press('home'); time.sleep(2.5); c = cpu(); time.sleep(6); e = cpu()
         print(f"  [{label}] головний потік: на екрані {(b[1] - a[1]) / 10:.1f} мс/с, згорнута {(e[1] - c[1]) / 6:.1f} мс/с", flush=True)
+        icon(); d(text='Додатково').click(); time.sleep(3); d.press('home'); time.sleep(2.5); c = cpu(); time.sleep(6); e = cpu(); print(f"  [{label}] згорнута на вкладці «Додатково»: {(e[1] - c[1]) / 6:.2f} мс/с", flush=True)
+        icon(); d(text='Зміна').click(); time.sleep(2); R.tap('Завершити зміну'); d(text='Журнал').click(); time.sleep(3); days = lambda: [x for x in re.findall(r'text="([^"]+)"', d.dump_hierarchy()) if x in ('Сьогодні', 'Вчора') or re.fullmatch(r'\d\d\.\d\d\.2026', x)][:3]
+        was = days(); d.press('home'); time.sleep(3); clock('07:00', '1218'); time.sleep(2); icon(); print(f"  [{label}] журнал, дні: {was} → наступного ранку {days()}", flush=True); d(text='Зміна').click(); time.sleep(2); R.tap('Почати зміну'); d.press('home'); time.sleep(3)
         icon(); say('повернулись до зміни'); x = d(textStartsWith='Зміна триває').get_text(); time.sleep(3); print(f"  [{label}] лічильник іде далі: {x} → {d(textStartsWith='Зміна триває').get_text()}; збоїв: {len(crashes())}", flush=True)
 
 
