@@ -7,11 +7,19 @@ d = u2.connect(); sh('settings put global hide_error_dialogs 1')
 W, H = d.window_size()
 
 
+def calm():
+    """Закрити «… isn't responding» від системи: на слабкому раннері лаунчер емулятора часом не встигає."""
+    for _ in range(4):
+        if not d(textContains="isn't responding").exists: return
+        (d(text='Close app') if d(text='Close app').exists else d(text='Wait')).click_exists(2); time.sleep(2)
+
+
 def tab(t):
-    for _ in range(3):
+    for _ in range(4):
+        calm()
         if d(text=t).wait(timeout=10): d(text=t).click(); return
         print('вкладки не видно, на екрані:', d.app_current(), re.findall(r'text="([^"]+)"', d.dump_hierarchy())[:12], flush=True)
-        d.press('back'); sh(f'am start -n {ACT}'); time.sleep(5)
+        calm(); sh(f'am start -n {ACT}'); time.sleep(5)
     raise SystemExit('екран недоступний')
 
 
@@ -46,14 +54,31 @@ def phases():
     return out
 
 
+def start(act):
+    """Холодний старт, мс до першого кадру. Інколи емулятор не віддає час — тоді ще раз."""
+    for _ in range(5):
+        m = re.search(r'TotalTime: (\d+)', sh(f'am start -S -W -n {act}'))
+        if m: return int(m[1])
+        calm(); time.sleep(3)
+    raise SystemExit('no TotalTime')
+
+
+def floor(new, blank):
+    """Де дно: порожній застосунок із шаблону MAUI проти нашого, холодні старти впереміш."""
+    install(new); put_store(dataset(20, 3)); adb('install', '-r', '-g', blank, timeout=300)
+    b = sh('cmd package resolve-activity --brief com.companyname.blank').splitlines()[-1].strip(); r = {'blank': [], 'new': []}
+    for i in range(15):
+        for k, a in (('blank', b), ('new', ACT)): r[k].append(start(a)); time.sleep(2.5)
+        if i == 1: calm()
+    for k, v in r.items(): print('FLOOR', k, 'медіана', st.median(v[3:]), v, flush=True)
+
+
 def measure(label, ds):
     r = {}
     put_store(dataset(*{'small': (20, 3), 'big': (500, 10)}[ds]))
-    t = []
+    calm(); t = []
     for i in range(8):
-        o = sh(f'am start -S -W -n {ACT}'); m = re.search(r'TotalTime: (\d+)', o)
-        if not m: print(o); raise SystemExit('no TotalTime')
-        t.append(int(m[1])); time.sleep(3)
+        t.append(start(ACT)); time.sleep(3)
     r['start_ms'] = round(st.median(t[1:])); r['start_all'] = t; r['phases'] = phases()
     time.sleep(6); a = cpu(); r['start_cpu'], r['start_main'] = round(a[0]), round(a[1])
     r['tick_1s'] = delta(lambda: time.sleep(12), 13)
@@ -75,7 +100,7 @@ def measure(label, ds):
     sh(f'input tap {c[0][0]} {c[0][1]}'); time.sleep(2)
     r['blur'] = delta(lambda: [(sh(f'input tap {c[i % 2][0]} {c[i % 2][1]}'), time.sleep(.6)) for i in range(1, 9)], 8)
 
-    sh('input keyevent HOME'); time.sleep(3)
+    sh('input keyevent HOME'); time.sleep(3); calm()
     tick = f'am broadcast -n {PKG}/{PKG}.EarningsWidget -a com.zarobitok.widget.TICK'
     r['widget_hot'] = delta(lambda: [sh(tick) for _ in range(20)], 20)
     cold = []
@@ -88,7 +113,8 @@ def measure(label, ds):
 
 
 apks = dict(a.split('=', 1) for a in sys.argv[1:]); allr = {}
-install(list(apks.values())[0]); put_store(dataset(20, 3)); [(sh(f'am start -S -W -n {ACT}'), time.sleep(3)) for _ in range(6)]   # розігріти емулятор
+if 'blank' in apks: floor(apks['new'], apks['blank']); raise SystemExit
+install(list(apks.values())[0]); put_store(dataset(20, 3)); [(sh(f'am start -S -W -n {ACT}'), time.sleep(3)) for _ in range(6)]; sh('input keyevent HOME'); time.sleep(25); calm()   # розігріти емулятор
 for rnd in range(2):
     for label, apk in (list(apks.items()) if rnd % 2 == 0 else list(apks.items())[::-1]):
         install(apk); adb('logcat', '-c')

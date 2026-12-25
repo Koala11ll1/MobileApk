@@ -318,7 +318,8 @@ def diff(a, b):
         if x.size != y.size: px.append((100.0, f)); continue
         h = int(x.size[1] * .04); box = (0, h, *x.size)              # без статус-бару
         dif = ImageChops.difference(x.crop(box), y.crop(box)).convert('L').point(lambda v: 255 if v > 24 else 0)
-        px.append((100.0 * (1 - dif.histogram()[0] / (dif.size[0] * dif.size[1])), f))
+        p = 100.0 * (1 - dif.histogram()[0] / (dif.size[0] * dif.size[1])); px.append((p, f))
+        if .1 < p < 3: print(f'   {f}: {p:.2f}% у межах {dif.getbbox()}')
     px.sort(reverse=True); print('пікселі, найбільші різниці, %:', [(f'{p:.2f}', f) for p, f in px[:14]], 'усього знімків', len(px))
     for q in (a, b):
         for f in sorted(x for x in os.listdir(f'{OUT}/{q}') if x.endswith('.pdf')):

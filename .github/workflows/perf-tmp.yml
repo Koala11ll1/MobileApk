@@ -19,6 +19,7 @@ jobs:
           - { label: base, ref: 5ed27e6c2d334c5aac7256a663ebd22142ba84fd, args: '' }
           - { label: new, ref: '', args: '' }
           - { label: nolz4, ref: '', args: '-p:AndroidEnableAssemblyCompression=false' }
+          - { label: blank, ref: '', args: '-p:AndroidLinkTool=r8 -p:ApplicationId=com.companyname.blank' }
     steps:
       - uses: actions/checkout@v4
         with: { ref: '${{ matrix.ref || github.sha }}' }
@@ -34,8 +35,9 @@ jobs:
       - if: steps.c.outputs.cache-hit != 'true'
         run: |
           ${{ matrix.label == 'prof' && 'dotnet add ZarobitokApp/ZarobitokApp.csproj package Mono.AotProfiler.Android --version 10.0.0-preview1' || 'true' }}
-          dotnet build ZarobitokApp/ZarobitokApp.csproj ${{ matrix.args }} -f net10.0-android -c Release -p:AndroidPackageFormat=apk -p:RuntimeIdentifier=android-x64 -p:ApplicationVersion=$(( ($(date +%s) - 1767225600) / 60 ))
-          mkdir -p out && cp "$(find ZarobitokApp/bin/Release -name '*-Signed.apk' | head -1)" out/app.apk && ls -la out
+          P=ZarobitokApp; if [ '${{ matrix.label }}' = blank ]; then dotnet new maui -n Blank -o Blank -f net10.0 && sed -i -E 's#<TargetFrameworks( [^>]*)?>.*</TargetFrameworks>##g; s#<OutputType>Exe#<TargetFrameworks>net10.0-android</TargetFrameworks><OutputType>Exe#' Blank/Blank.csproj; P=Blank; fi
+          dotnet build $P/$P.csproj ${{ matrix.args }} -f net10.0-android -c Release -p:AndroidPackageFormat=apk -p:RuntimeIdentifier=android-x64 -p:ApplicationVersion=$(( ($(date +%s) - 1767225600) / 60 ))
+          mkdir -p out && cp "$(find $P/bin/Release -name '*-Signed.apk' | head -1)" out/app.apk && ls -la out
       - uses: actions/upload-artifact@v4
         with: { name: 'apk-${{ matrix.label }}', path: out/app.apk, retention-days: 3 }
 
@@ -45,7 +47,7 @@ jobs:
     timeout-minutes: 60
     strategy:
       fail-fast: false
-      matrix: { mode: [perf, perf-lz4] }
+      matrix: { mode: [perf, perf-lz4, floor] }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
