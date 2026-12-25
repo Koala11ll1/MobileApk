@@ -298,6 +298,27 @@ def save_profile(path, port=9999):
     open(path, 'wb').write(buf); print('профіль:', len(buf), 'байтів', buf[:12])
 
 
+def picker_probe(*pairs):
+    """Лише вибір часу: стан після кожного дотику, обидві версії на одному емуляторі."""
+    adb('root'); time.sleep(2); sh('settings put global auto_time 0'); sh('cmd alarm set-timezone Europe/Kyiv'); sh('settings put system screen_off_timeout 1800000')
+    for rnd in range(3):
+        for pair in (pairs if rnd % 2 == 0 else pairs[::-1]):
+            label, apk = pair.split('=', 1); install(apk); clock('14:00'); adb('logcat', '-c'); seed_fixed(); R = Run(f'pick_{label}'); d = R.d; R.calm()
+            def state(what):
+                raw = d.dump_hierarchy(); t = re.findall(r'text="([^"]+)"', raw); w = sh('dumpsys window | grep mCurrentFocus').split('u0 ')[-1].strip('}')
+                st = get_store()['shift_state_json'].get('StartedAtUtc'); sel = re.findall(r'content-desc="([^"]+)"[^>]*selected="true"', raw)
+                print(f'  [{label} {rnd}] {what:<26} фокус={w[:70]} вкладка={sel} старт={st} кнопка={[x for x in t if x in ("Почати зміну", "Завершити зміну")]} вікно={[x for x in t if x in ("OK", "Cancel", "Не збережено")]}', flush=True)
+            sh(f'am start -n {ACT}'); time.sleep(8); R.calm(); state('відкрито')
+            R.tap('Почати зміну'); time.sleep(2); state('почали зміну')
+            d(className='android.widget.EditText', packageName=PKG).click(); time.sleep(2.5); state('вікно часу')
+            d(resourceId='android:id/toggle_mode').click_exists(3); time.sleep(1.5)
+            e = d(resourceId='android:id/input_minute'); print('    текстове поле хвилин:', e.exists); e.exists and e.set_text('45'); h = d(resourceId='android:id/input_hour'); h.exists and h.set_text('13'); time.sleep(1); state('ввели 13:45')
+            d(resourceId='android:id/button1').click(); time.sleep(2.5); state('OK у вікні часу')
+            d(text='Завершити зміну').click(); time.sleep(2.5); state('завершили зміну')
+            d(text='Додатково').click(); time.sleep(2.5); state('вкладка Додатково')
+            crashes()
+
+
 def alarms():
     """Будильники апки: тип, повтор, дія — без моментів часу."""
     o = sh('dumpsys alarm'); rows = set()
@@ -350,6 +371,7 @@ def diff(a, b):
 
 if __name__ == '__main__':
     if sys.argv[1] == 'run': scenario(*sys.argv[2:])
+    elif sys.argv[1] == 'pick': picker_probe(*sys.argv[2:])
     elif sys.argv[1] == 'record':
         adb('root'); time.sleep(2); sh('setprop debug.mono.profile aot:port=9999'); scenario('record', sys.argv[2], None, True); save_profile(sys.argv[3])
     else: diff(*sys.argv[2:4])
