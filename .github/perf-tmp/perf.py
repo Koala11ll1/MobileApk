@@ -1,0 +1,83 @@
+"""Тимчасовий стенд: швидкість. perf.py <мітка>=<apk> …  Кола чергуються, щоб дрейф емулятора не зіпсував порівняння."""
+import sys, time, re, json, statistics as st
+from lib import *
+import uiautomator2 as u2
+
+d = u2.connect()
+W, H = d.window_size()
+
+
+def bounds_of(**q):
+    e = d(**q); e.wait(timeout=10); b = e.info['bounds']
+    return (b['left'] + b['right']) // 2, (b['top'] + b['bottom']) // 2
+
+
+def delta(f, n=1, settle=1.0):
+    a = cpu(); f(); time.sleep(settle); b = cpu()
+    return {'cpu': round((b[0] - a[0]) / n, 1), 'main': round((b[1] - a[1]) / n, 1)}
+
+
+def gfx():
+    o = sh(f'dumpsys gfxinfo {PKG}')
+    g = lambda p: (re.search(p, o) or [None, '0'])[1]
+    return {'frames': int(g(r'Total frames rendered: (\d+)')), 'janky': int(g(r'Janky frames: (\d+)')),
+            'p90': int(g(r'90th percentile: (\d+)')), 'p95': int(g(r'95th percentile: (\d+)')), 'p99': int(g(r'99th percentile: (\d+)'))}
+
+
+def measure(label, ds):
+    r = {}
+    put_store(dataset(*{'small': (20, 3), 'big': (500, 10)}[ds]))
+    t = []
+    for i in range(8):
+        o = sh(f'am start -S -W -n {ACT}'); m = re.search(r'TotalTime: (\d+)', o)
+        if not m: print(o); raise SystemExit('no TotalTime')
+        t.append(int(m[1])); time.sleep(3)
+    r['start_ms'] = round(st.median(t[1:])); r['start_all'] = t
+    time.sleep(6); a = cpu(); r['start_cpu'], r['start_main'] = round(a[0]), round(a[1])
+    r['tick_1s'] = delta(lambda: time.sleep(12), 13)
+    r['pss_mb'] = round(int(re.search(r'TOTAL PSS:\s+(\d+)', sh(f'dumpsys meminfo {PKG}'))[1]) / 1024, 1)
+
+    def swipes():
+        for a, b in ((0.85, 0.15),) * 4 + ((0.15, 0.85),) * 4:
+            sh(f'input swipe {int(W * a)} {int(H * .13)} {int(W * b)} {int(H * .13)} 160'); time.sleep(0.9)
+    swipes(); time.sleep(1)                                   # перший прохід — прогрів (створення екранів)
+    sh(f'dumpsys gfxinfo {PKG} reset'); r['swipe'] = delta(swipes, 8); r['gfx'] = gfx()
+
+    d(text='Додатково').click(timeout=10); time.sleep(4)
+    x, y = bounds_of(text='+')
+    r['plus'] = delta(lambda: [(sh(f'input tap {x} {y}'), time.sleep(.5)) for _ in range(10)], 10)
+
+    d(text='Параметри').click(timeout=10); time.sleep(3)
+    e = [d(className='android.widget.EditText', instance=i).info['bounds'] for i in (0, 1)]
+    c = [((b['left'] + b['right']) // 2, (b['top'] + b['bottom']) // 2) for b in e]
+    sh(f'input tap {c[0][0]} {c[0][1]}'); time.sleep(2)
+    r['blur'] = delta(lambda: [(sh(f'input tap {c[i % 2][0]} {c[i % 2][1]}'), time.sleep(.6)) for i in range(1, 9)], 8)
+
+    sh('input keyevent HOME'); time.sleep(3)
+    tick = f'am broadcast -n {PKG}/{PKG}.EarningsWidget -a com.zarobitok.widget.TICK'
+    r['widget_hot'] = delta(lambda: [sh(tick) for _ in range(20)], 20)
+    cold = []
+    for _ in range(3):
+        stop(); time.sleep(1); sh(tick + ' -f 32'); time.sleep(3.5); cold.append(cpu()[0])
+    r['widget_cold_cpu'] = round(st.median(cold))
+    if crashes(): r['CRASH'] = True
+    print('RESULT', json.dumps({'label': label, 'ds': ds, **r}), flush=True)
+    return r
+
+
+apks = dict(a.split('=', 1) for a in sys.argv[1:]); allr = {}
+for rnd in range(2):
+    for label, apk in apks.items():
+        install(apk); adb('logcat', '-c')
+        for ds in ('small', 'big'): allr.setdefault((label, ds), []).append(measure(label, ds))
+
+
+def pick(r, k):
+    for p in k.split('.'): r = r[p]
+    return r
+
+
+print('\n%-22s' % 'median of 2 rounds', *['%14s' % f'{l}/{ds}' for ds in ('small', 'big') for l in apks])
+for k in ('start_ms', 'start_cpu', 'start_main', 'tick_1s.cpu', 'tick_1s.main', 'pss_mb', 'swipe.cpu', 'swipe.main', 'gfx.janky', 'gfx.p95', 'gfx.p99',
+          'plus.cpu', 'plus.main', 'blur.cpu', 'blur.main', 'widget_hot.cpu', 'widget_hot.main', 'widget_cold_cpu'):
+    print('%-22s' % k, *['%14.1f' % st.mean(pick(r, k) for r in allr[(l, ds)]) for ds in ('small', 'big') for l in apks])

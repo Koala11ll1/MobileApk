@@ -1,0 +1,68 @@
+name: Perf (temporary)
+
+# Тимчасово: порівняння швидкості й поведінки до/після оптимізації на емуляторі. Видаляється після перевірки.
+on:
+  push:
+    branches: [claude/tender-cerf-sqo47z]
+    paths: ['.github/workflows/perf-tmp.yml', '.github/perf-tmp/**']
+
+permissions:
+  contents: read
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      matrix:
+        include:
+          - { label: base, ref: 5ed27e6c2d334c5aac7256a663ebd22142ba84fd }
+          - { label: new, ref: '' }
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: '${{ matrix.ref || github.sha }}' }
+      - run: echo "TREE=$(git rev-parse HEAD:ZarobitokApp)" >> "$GITHUB_ENV"
+      - uses: actions/cache@v4
+        id: c
+        with: { path: out, key: 'apk-x64-${{ env.TREE }}' }
+      - if: steps.c.outputs.cache-hit != 'true'
+        uses: actions/setup-dotnet@v4
+        with: { dotnet-version: '10.0.x' }
+      - if: steps.c.outputs.cache-hit != 'true'
+        run: dotnet workload install maui-android
+      - if: steps.c.outputs.cache-hit != 'true'
+        run: |
+          dotnet build ZarobitokApp/ZarobitokApp.csproj -f net10.0-android -c Release -p:AndroidPackageFormat=apk -p:RuntimeIdentifier=android-x64 -p:ApplicationVersion=$(( ($(date +%s) - 1767225600) / 60 ))
+          mkdir -p out && cp "$(find ZarobitokApp/bin/Release -name '*-Signed.apk' | head -1)" out/app.apk && ls -la out
+      - uses: actions/upload-artifact@v4
+        with: { name: 'apk-${{ matrix.label }}', path: out/app.apk, retention-days: 3 }
+
+  emulator:
+    needs: apk
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix: { mode: [perf, e2e] }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: apk-base, path: /tmp/apk/base }
+      - uses: actions/download-artifact@v4
+        with: { name: apk-new, path: /tmp/apk/new }
+      - run: pip install -q uiautomator2 pillow && sudo apt-get install -y -q poppler-utils > /dev/null
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          profile: pixel_7_pro
+          target: google_apis
+          cores: 3
+          ram-size: 4096M
+          disable-animations: false
+          script: bash ./.github/perf-tmp/run.sh ${{ matrix.mode }}
