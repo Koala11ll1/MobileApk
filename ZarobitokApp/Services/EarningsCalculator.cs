@@ -66,46 +66,12 @@ public static class EarningsCalculator
     }
 
     /// <summary>
-    /// Сума тіків допзаробітку в проміжку [fromUtc, toUtc]. Ціна береться зі знімка
-    /// в самому тіку, тож зміна ціни типу не переписує минуле.
+    /// Скільки набігло за поточну зміну разом із допзаробітками. Сума за сьогодні — це воно ж плюс
+    /// завершені сьогодні зміни (StatsCalculator.ForDay): рахується з журналу, а не з окремого лічильника,
+    /// інакше та сама сума жила б у двох місцях і розходилась на зміні через північ.
     /// </summary>
-    public static decimal TicksTotal(
-        IEnumerable<ExtraItem> items, IEnumerable<ExtraTick> ticks, DateTime fromUtc, DateTime toUtc)
-    {
-        var priceById = items.ToDictionary(i => i.Id, i => i.UnitPrice);
-        return ticks
-            .Where(t => t.AtUtc >= fromUtc && t.AtUtc <= toUtc)
-            .Sum(t => TickValue(t, priceById));
-    }
-
-    /// <summary>Скільки набігло за поточну зміну разом із допзаробітками.</summary>
-    public static decimal EarnedThisShiftWithExtras(
-        ShiftState s, IEnumerable<ExtraItem> items, IEnumerable<ExtraTick> ticks, DateTime nowUtc)
-    {
-        if (s.StartedAtUtc is null) return 0m;
-        return EarnedThisShift(s, nowUtc) + TicksTotal(items, ticks, s.StartedAtUtc.Value, nowUtc);
-    }
-
-    /// <summary>
-    /// Загальна сума за сьогодні: завершені сьогодні зміни (час-заробіток +
-    /// їхні тіки, порахувані по діапазону кожної зміни) + поточна.
-    /// Рахується з журналу, а не з окремого лічильника — інакше та сама
-    /// сума жила б у двох місцях і розходилась на зміні через північ.
-    /// </summary>
-    public static decimal EarnedToday(
-        ShiftState s,
-        IEnumerable<ShiftLogEntry> log,
-        IEnumerable<ExtraItem> items,
-        IEnumerable<ExtraTick> ticks,
-        DateTime nowUtc)
-    {
-        var today = DateTime.Today;
-        var earlier = log
-            .Where(e => e.EndedAtUtc.ToLocalTime().Date == today)
-            .Sum(e => e.Earned + TicksTotal(items, ticks, e.StartedAtUtc, e.EndedAtUtc));
-
-        return earlier + EarnedThisShiftWithExtras(s, items, ticks, nowUtc);
-    }
+    public static decimal EarnedThisShiftWithExtras(ShiftState s, TicksIndex extras, DateTime nowUtc)
+        => s.StartedAtUtc is { } start ? EarnedThisShift(s, nowUtc) + extras.Total(start, nowUtc) : 0m;
 
     /// <summary>Скільки капає за секунду зараз (з урахуванням розкладу ставок).</summary>
     public static decimal PerSecond(ShiftState s, DateTime nowUtc) => RateSchedule.RateAt(s, nowUtc) / 3600m;

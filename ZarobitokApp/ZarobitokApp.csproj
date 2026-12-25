@@ -21,20 +21,37 @@
     <ApplicationDisplayVersion>1.1</ApplicationDisplayVersion>
     <ApplicationVersion>1</ApplicationVersion>
 
-    <!-- Release обрізає (trim) невикористаний код. "partial" не чіпає наш власний код,
-         а JSON-серіалізація (записи з параметрами конструктора) лишається на рефлексії. -->
-    <TrimMode>partial</TrimMode>
-    <JsonSerializerIsReflectionEnabledByDefault>true</JsonSerializerIsReflectionEnabledByDefault>
+    <!-- Release обрізає (trim) невикористаний код усюди, і в нашому теж. Тому рефлексії в застосунку немає:
+         JSON — через згенерований код (Services/Json.cs), прив'язки в XAML — з x:DataType. Якщо щось її
+         потребує, збірка попередить (IL2026, XC0022) — ці попередження не можна ігнорувати. -->
+    <TrimMode>full</TrimMode>
+    <JsonSerializerIsReflectionEnabledByDefault>false</JsonSerializerIsReflectionEnabledByDefault>
+    <!-- Тексти помилок самого MAUI десятками мов нам не потрібні. -->
+    <SatelliteResourceLanguages>uk;en</SatelliteResourceLanguages>
 
     <SupportedOSPlatformVersion Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'android'">24.0</SupportedOSPlatformVersion>
     <SupportedOSPlatformVersion Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'windows'">10.0.17763.0</SupportedOSPlatformVersion>
     <TargetPlatformMinVersion Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'windows'">10.0.17763.0</TargetPlatformMinVersion>
   </PropertyGroup>
 
+  <!-- Release для Android: менше Java-коду й ресурсів. На Debug не впливає — там важливіша швидкість збірки. -->
+  <PropertyGroup Condition="'$(Configuration)' == 'Release' and $([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'android'">
+    <!-- R8 викидає Java-класи AndroidX, Material тощо, до яких ніхто не звертається. -->
+    <AndroidLinkTool>r8</AndroidLinkTool>
+    <!-- Рядки AndroidX і Material — лише мовами застосунку (решта ~80 мов займали пів мегабайта). -->
+    <AndroidAapt2LinkExtraArgs>-c uk,en</AndroidAapt2LinkExtraArgs>
+    <!-- Стара схема підпису (v1) потрібна лише до Android 7, а ми підтримуємо від 7.0: вистачає v2 і v3. -->
+    <AndroidApkSignerAdditionalArguments>--v1-signing-enabled false</AndroidApkSignerAdditionalArguments>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Метадані Kotlin Multiplatform потрібні компілятору, а не телефону. -->
+    <AndroidPackagingOptionsExclude Include="$([MSBuild]::Escape('*Main/default/*'))" />
+  </ItemGroup>
+
   <ItemGroup>
     <MauiIcon Include="Resources\AppIcon\appicon.svg" ForegroundFile="Resources\AppIcon\appiconfg.svg" ForegroundScale="0.8" Color="#000000" />
     <MauiSplashScreen Include="Resources\Splash\splash.svg" Color="#000000" BaseSize="128,128" />
-    <MauiFont Include="Resources\Fonts\*" />
     <!-- Іконки нижніх вкладок (24 dp, тонуються кольором вкладки). -->
     <MauiImage Include="Resources\Images\*.svg" />
   </ItemGroup>
@@ -43,5 +60,37 @@
     <!-- Потрібен для builder.Logging.AddDebug() у MauiProgram.cs (лише #if DEBUG) -->
     <PackageReference Include="Microsoft.Extensions.Logging.Debug" Version="10.0.0" />
   </ItemGroup>
+
+  <!--
+    Обхід помилки .NET для Android 10: тример пише для R8 правила «не чіпати» і по тих бібліотеках, які щойно
+    викинув повністю (шифрування Tink, Gson, вбудований браузер…), тож їхній Java-код лишався б в APK —
+    понад мегабайт. Прибираємо такі розділи. Якщо в новій версії SDK файл зникне чи зміниться формат,
+    ціль просто нічого не зробить.
+  -->
+  <UsingTask TaskName="DropKeepRules" TaskFactory="RoslynCodeTaskFactory" AssemblyFile="$(MSBuildToolsPath)/Microsoft.Build.Tasks.Core.dll">
+    <ParameterGroup>
+      <Rules ParameterType="System.String" Required="true" />
+      <Linked ParameterType="System.String" Required="true" />
+    </ParameterGroup>
+    <Task>
+      <Using Namespace="System.Collections.Generic" />
+      <Using Namespace="System.IO" />
+      <Code Type="Fragment" Language="cs"><![CDATA[
+        const string Header = "# ACW for ";   // далі ім'я збірки, а за ним — її правила
+        var kept = new List<string>();
+        var alive = true;
+        foreach (var line in File.ReadAllLines(Rules))
+        {
+            if (line.StartsWith(Header)) alive = File.Exists(Path.Combine(Linked, line.Substring(Header.Length).Trim() + ".dll"));
+            if (alive) kept.Add(line);
+        }
+        File.WriteAllLines(Rules, kept);
+      ]]></Code>
+    </Task>
+  </UsingTask>
+  <Target Name="DropKeepRulesOfRemovedLibraries" AfterTargets="ILLink"
+          Condition="'$(AndroidLinkTool)' == 'r8' and Exists('$(_ProguardProjectConfiguration)') and Exists('$(IntermediateLinkDir)')">
+    <DropKeepRules Rules="$(_ProguardProjectConfiguration)" Linked="$(IntermediateLinkDir)" />
+  </Target>
 
 </Project>

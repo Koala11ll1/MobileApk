@@ -9,9 +9,11 @@ namespace ZarobitokApp.Platforms.Android;
 /// Оновлює ЛИШЕ суму у віджеті. Час тікає сам через Chronometer,
 /// тому тут не потрібні ні сервіс, ні щосекундні пробудження.
 ///
-/// Свідомо використовуємо ElapsedRealtime (БЕЗ Wakeup): якщо екран
+/// Свідомо використовуємо будильники БЕЗ Wakeup: якщо екран
 /// вимкнено — віджета ніхто не бачить, і будити пристрій немає сенсу.
 /// Звідси майже нульова витрата батареї і байдужість до Samsung Device Care.
+/// Віджета на головному екрані немає — немає й будильників: кінець зміни
+/// ловить окремий одноразовий (NotificationScheduler).
 /// </summary>
 public static class WidgetScheduler
 {
@@ -23,36 +25,34 @@ public static class WidgetScheduler
 
     private const int RequestCode = 7001;
 
-    public static void Start(Context context)
-    {
-        var am = (AlarmManager?)context.GetSystemService(Context.AlarmService);
-        if (am is null) return;
-
-        var pending = BuildPendingIntent(context);
-
-        am.SetRepeating(
-            AlarmType.ElapsedRealtime,          // не будить пристрій
-            SystemClock.ElapsedRealtime() + IntervalMs,
-            IntervalMs,
-            pending);
-    }
-
     public static void Stop(Context context)
-    {
-        var am = (AlarmManager?)context.GetSystemService(Context.AlarmService);
-        am?.Cancel(BuildPendingIntent(context));
-    }
+        => ((AlarmManager?)context.GetSystemService(Context.AlarmService))?.Cancel(BuildPendingIntent(context));
 
-    /// <summary>Перезапуск: викликати після зміни ставки чи старту/стопу.</summary>
+    /// <summary>Привести будильники до поточного стану: після старту/стопу, зміни налаштувань, ребуту, відкриття апки.</summary>
     public static void Sync(Context context)
     {
-        if (ShiftStore.Load().IsRunning) Start(context);
-        else Stop(context);
+        if (!EarningsWidget.IsPlaced(context)) Stop(context);
+        else if (ShiftStore.Load().IsRunning) EveryMinute(context);
+        else AtMidnight(context);
 
         // Усі місця, що міняють розклад (старт/стоп, налаштування, ребут, відкриття
         // апки), вже викликають саме цей метод — тож сповіщення чіпляємо тут.
         NotificationScheduler.Sync(context);
     }
+
+    private static void EveryMinute(Context context)
+        => ((AlarmManager?)context.GetSystemService(Context.AlarmService))?.SetRepeating(
+            AlarmType.ElapsedRealtime,          // не будить пристрій
+            SystemClock.ElapsedRealtime() + IntervalMs,
+            IntervalMs,
+            BuildPendingIntent(context));
+
+    /// <summary>Зміна не йде — сума за день зміниться лише опівночі, коли «сьогодні» почнеться з нуля.</summary>
+    private static void AtMidnight(Context context)
+        => ((AlarmManager?)context.GetSystemService(Context.AlarmService))?.Set(
+            AlarmType.Rtc,                      // теж не будить: спрацює, коли телефон прокинеться
+            new DateTimeOffset(DateTime.Today.AddDays(1)).ToUnixTimeMilliseconds() + 1000,
+            BuildPendingIntent(context));
 
     private static PendingIntent BuildPendingIntent(Context context)
     {

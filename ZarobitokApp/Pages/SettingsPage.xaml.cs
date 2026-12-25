@@ -6,7 +6,7 @@ using ZarobitokApp.Services;
 
 namespace ZarobitokApp.Pages;
 
-public partial class SettingsPage : ContentPage
+public partial class SettingsPage : TabPage
 {
     private bool _loading;
 
@@ -22,7 +22,7 @@ public partial class SettingsPage : ContentPage
     private string _appliedTheme = ThemeManager.Dark;
     private string _appliedLanguage = L.Ukrainian;
 
-    public SettingsPage()
+    protected override void Build()
     {
         InitializeComponent();
         ThemePicker.ItemsSource = new[] { L.T("Темна"), L.T("Світла"), L.T("Як у системи") };
@@ -35,6 +35,8 @@ public partial class SettingsPage : ContentPage
     }
 
     private int _shownVersion = -1;
+
+    public override void Prefill() => FillFields();
 
     protected override void OnAppearing()
     {

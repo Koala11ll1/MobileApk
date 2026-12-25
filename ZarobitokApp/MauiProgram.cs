@@ -12,13 +12,7 @@ public static class MauiProgram
 
         var builder = MauiApp.CreateBuilder();
 
-        builder
-            .UseMauiApp<App>()
-            .ConfigureFonts(fonts =>
-            {
-                fonts.AddFont("OpenSans-Regular.ttf", "OpenSansRegular");
-                fonts.AddFont("OpenSans-Semibold.ttf", "OpenSansSemibold");
-            });
+        builder.UseMauiApp<App>();   // шрифт — системний, власних не підключаємо
 
 #if DEBUG
         builder.Logging.AddDebug();

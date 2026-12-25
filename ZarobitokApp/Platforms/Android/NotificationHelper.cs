@@ -18,9 +18,8 @@ public static class NotificationHelper
         L.Use(s.Language);   // процес міг стартувати з нуля (будильник, ребут)
 
         var day = endedAtUtc.ToLocalTime().Date;
-        var total = StatsCalculator.LastDays(
-            ShiftStore.LoadLog(), ShiftStore.LoadExtraItems(), ShiftStore.LoadExtraTicks(), day, 1)[0].Total;
-        var amount = EarningsCalculator.Format(total, s.Currency);
+        var amount = EarningsCalculator.Format(
+            StatsCalculator.ForDay(ShiftStore.LoadLog(), ShiftStore.Extras, day).Earned, s.Currency);
 
         Show(context, EndNotificationId, L.T("Зміну завершено"),
             day == DateTime.Today ? L.F("Сьогодні зароблено {0}", amount) : L.F("За {0:dd.MM} зароблено {1}", day, amount));

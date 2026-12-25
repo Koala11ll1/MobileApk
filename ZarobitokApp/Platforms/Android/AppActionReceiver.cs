@@ -35,6 +35,8 @@ public class AppActionReceiver : BroadcastReceiver
                 break;
 
             case ActionReminder:
+                // Учорашня зміна могла вичерпати план, а перевірити це ще не було кому.
+                ShiftManager.CheckAutoStop();
                 var st = ShiftStore.Load();
                 if (st.ReminderEnabled && !st.IsRunning)
                     NotificationHelper.Show(context, ReminderNotificationId, L.T("Час почати зміну"),

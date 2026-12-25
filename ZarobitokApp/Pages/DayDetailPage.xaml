@@ -2,6 +2,7 @@
 <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
              xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
              xmlns:loc="clr-namespace:ZarobitokApp.Localization"
+             xmlns:pages="clr-namespace:ZarobitokApp.Pages"
              x:Class="ZarobitokApp.Pages.DayDetailPage"
              BackgroundColor="{DynamicResource Bg}">
 
@@ -56,7 +57,7 @@
             <Label Text="{loc:T &quot;ЗМІНИ ЦЬОГО ДНЯ&quot;}" FontSize="12" TextColor="{DynamicResource TextMuted}" Margin="4,8,0,0" />
             <CollectionView x:Name="ShiftsView">
                 <CollectionView.ItemTemplate>
-                    <DataTemplate>
+                    <DataTemplate x:DataType="pages:DayShiftRow">
                         <Grid Padding="14,10" ColumnDefinitions="*,Auto,Auto" ColumnSpacing="10">
                             <VerticalStackLayout Spacing="2">
                                 <Label Text="{Binding TimeText}" TextColor="{DynamicResource TextPrimary}" FontSize="15" />
@@ -99,7 +100,7 @@
                     <Label Text="{loc:T &quot;Ще немає жодного типу&quot;}" TextColor="{DynamicResource TextFaint}" HorizontalOptions="Center" Margin="0,12" />
                 </CollectionView.EmptyView>
                 <CollectionView.ItemTemplate>
-                    <DataTemplate>
+                    <DataTemplate x:DataType="pages:ExtraRow">
                         <Grid Padding="0,10" ColumnDefinitions="*,Auto">
                             <VerticalStackLayout Spacing="2">
                                 <Label Text="{Binding Label}" TextColor="{DynamicResource TextPrimary}" FontSize="15" />
@@ -128,7 +129,7 @@
                     <Label Text="{loc:T &quot;Не було&quot;}" TextColor="{DynamicResource TextFaint}" HorizontalOptions="Center" Margin="0,12" />
                 </CollectionView.EmptyView>
                 <CollectionView.ItemTemplate>
-                    <DataTemplate>
+                    <DataTemplate x:DataType="pages:ExtraBreakdownRow">
                         <Grid Padding="14,8" ColumnDefinitions="*,Auto">
                             <Label Text="{Binding LabelText}" TextColor="{DynamicResource TextPrimary}" FontSize="14" />
                             <Label Grid.Column="1"

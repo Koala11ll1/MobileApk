@@ -83,6 +83,9 @@ public sealed class ShiftState
 
     [JsonIgnore]
     public bool HasRateSchedule => WeekendRate.HasValue || NightRate.HasValue;
+
+    /// <summary>Незалежна копія (усі поля — прості значення).</summary>
+    public ShiftState Clone() => (ShiftState)MemberwiseClone();
 }
 
 /// <summary>
@@ -98,6 +101,7 @@ public sealed record ShiftLogEntry(
     int? BreakMinutes = null,
     RateRules? Rules = null)
 {
+    [JsonIgnore]   // виводиться з двох інших полів — у сховищі це була зайва п'ята частина журналу
     public TimeSpan Duration => EndedAtUtc - StartedAtUtc;
 }
 

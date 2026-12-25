@@ -54,9 +54,8 @@ public static class ReportBuilder
         var to = toDate.Date;
 
         var itemList = items.ToList();
-        var tickList = ticks.OrderBy(t => t.AtUtc).ToList();
+        var index = new TicksIndex(itemList, ticks);
         var names = itemList.ToDictionary(i => i.Id, i => i.Label);
-        var prices = itemList.ToDictionary(i => i.Id, i => i.UnitPrice);
 
         var extrasByType = new Dictionary<Guid, (int Count, decimal Amount)>();
 
@@ -68,9 +67,9 @@ public static class ReportBuilder
             .Select(g => new ReportDay(g.Key, g.Select(e =>
             {
                 var extras = 0m;
-                foreach (var t in tickList.Where(t => t.AtUtc >= e.StartedAtUtc && t.AtUtc <= e.EndedAtUtc))
+                foreach (var t in index.Between(e.StartedAtUtc, e.EndedAtUtc))
                 {
-                    var value = EarningsCalculator.TickValue(t, prices);
+                    var value = index.Value(t);
                     extras += value;
 
                     var (count, amount) = extrasByType.GetValueOrDefault(t.ItemId);

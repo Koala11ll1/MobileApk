@@ -10,19 +10,20 @@ public class ShiftManagerTests : IDisposable
 {
     private static readonly DateTime Now = DateTime.UtcNow;
 
-    public ShiftManagerTests() { L.Use("uk"); Preferences.Default.Clear(); }
-    public void Dispose() => Preferences.Default.Clear();
+    public ShiftManagerTests() { L.Use("uk"); Preferences.Default.Clear(); ShiftStore.ForgetCache(); }
+    public void Dispose() { Preferences.Default.Clear(); ShiftStore.ForgetCache(); }
 
     private static ShiftLogEntry Logged(double fromHoursAgo, double toHoursAgo)
     {
         var e = new ShiftLogEntry(Now.AddHours(-fromHoursAgo), Now.AddHours(-toHoursAgo), 100m,
             (decimal)(fromHoursAgo - toHoursAgo) * 100m, 0);
-        ShiftStore.AppendLog(e);
+        ShiftStore.SaveLog(ShiftStore.LoadLog().Prepend(e).ToList());
         return e;
     }
 
-    private static decimal Extras(ShiftLogEntry e) => EarningsCalculator.TicksTotal(
-        ShiftStore.LoadExtraItems(), ShiftStore.LoadExtraTicks(), e.StartedAtUtc, e.EndedAtUtc);
+    private static decimal Extras(ShiftLogEntry e) => ShiftStore.Extras.Total(e.StartedAtUtc, e.EndedAtUtc);
+
+    private static void AddTick(ExtraTick t) => ShiftStore.SaveExtraTicks(ShiftStore.LoadExtraTicks().Prepend(t).ToList());
 
     // ---- «−1» після зміни ціни ----
 
@@ -113,7 +114,7 @@ public class ShiftManagerTests : IDisposable
     {
         var item = ShiftManager.AddOrGetExtraItem("Red Bull", 50m);
         ShiftManager.StartShiftAt(Now.AddHours(-3));
-        ShiftStore.AddExtraTick(new ExtraTick(Guid.NewGuid(), item.Id, Now.AddHours(-2), 1, 50m));
+        AddTick(new ExtraTick(Guid.NewGuid(), item.Id, Now.AddHours(-2), 1, 50m));
 
         Assert.Null(ShiftManager.SetShiftStart(Now.AddHours(-1)));
         ShiftManager.StopShift();
@@ -153,8 +154,8 @@ public class ShiftManagerTests : IDisposable
         var first = Logged(10, 6);
         var second = Logged(6, 2);
         var item = ShiftManager.AddOrGetExtraItem("Red Bull", 50m);
-        ShiftStore.AddExtraTick(new ExtraTick(Guid.NewGuid(), item.Id, first.EndedAtUtc, 1, 50m));
-        ShiftStore.AddExtraTick(new ExtraTick(Guid.NewGuid(), item.Id, first.StartedAtUtc, 1, 50m));
+        AddTick(new ExtraTick(Guid.NewGuid(), item.Id, first.EndedAtUtc, 1, 50m));
+        AddTick(new ExtraTick(Guid.NewGuid(), item.Id, first.StartedAtUtc, 1, 50m));
 
         ShiftManager.SettleTicks();
 
@@ -199,5 +200,69 @@ public class ShiftManagerTests : IDisposable
         var e = new ShiftLogEntry(a, b, 100m, EarningsCalculator.EarnedForRange(s, a, b, 0), 0);
 
         Assert.Equal(200m, ShiftEditing.RatesFor(s, e).NightRate);
+    }
+
+    // ---- Зміна, що вичерпала план, поки апка спала ----
+
+    [Fact]
+    public void A_forgotten_shift_past_its_plan_does_not_block_a_new_one()
+    {
+        ShiftManager.StartShiftAt(Now.AddHours(-20));
+
+        Assert.Null(ShiftManager.StartShift());   // ярлик «Почати зміну» наступного ранку
+
+        Assert.Equal(Now.AddHours(-12), ShiftStore.LoadLog().Single().EndedAtUtc);
+        Assert.True(ShiftStore.Load().StartedAtUtc >= Now);
+    }
+
+    [Fact]
+    public void Stopping_a_shift_past_its_plan_ends_it_at_the_plan_not_now()
+    {
+        ShiftManager.StartShiftAt(Now.AddHours(-20));
+        ShiftManager.StopShift();
+        Assert.Equal(Now.AddHours(-12), ShiftStore.LoadLog().Single().EndedAtUtc);
+    }
+
+    // ---- Журнал і копія ----
+
+    [Fact]
+    public void Deleting_a_log_entry_removes_only_it()
+    {
+        var a = Logged(10, 6);
+        var b = Logged(5, 2);
+
+        ShiftManager.DeleteLogEntry(a);
+
+        Assert.Equal(b, ShiftStore.LoadLog().Single());
+    }
+
+    [Fact]
+    public void Editing_a_shift_leaves_ticks_alone_when_none_of_them_moved()
+    {
+        var e = Logged(10, 2);
+        var item = ShiftManager.AddOrGetExtraItem("Red Bull", 50m);
+        AddTick(new ExtraTick(Guid.NewGuid(), item.Id, Now.AddHours(-5), 1, 50m));
+        var index = ShiftStore.Extras;
+
+        Assert.Null(ShiftManager.EditLogEntry(e, Now.AddHours(-9), Now.AddHours(-3)));
+
+        Assert.Same(index, ShiftStore.Extras);
+        Assert.Equal(50m, Extras(ShiftStore.LoadLog().Single()));
+    }
+
+    [Fact]
+    public void Restoring_a_backup_replaces_everything_and_separates_boundary_ticks()
+    {
+        Logged(100, 90);
+        var item = new ExtraItem(Guid.NewGuid(), "x", 10m);
+        var first = new ShiftLogEntry(Now.AddHours(-10), Now.AddHours(-6), 100m, 400m, 0);
+        var second = new ShiftLogEntry(Now.AddHours(-6), Now.AddHours(-2), 100m, 400m, 0);
+
+        ShiftManager.RestoreAll(new BackupData(DataExport.CurrentVersion, new ShiftState { RatePerHour = 77m },
+            new() { second, first }, new() { item }, new() { new(Guid.NewGuid(), item.Id, first.EndedAtUtc, 1) }));
+
+        Assert.Equal(77m, ShiftStore.Load().RatePerHour);
+        Assert.Equal(new[] { second, first }, ShiftStore.LoadLog());
+        Assert.Equal((10m, 0m), (Extras(first), Extras(second)));
     }
 }

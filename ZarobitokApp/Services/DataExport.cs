@@ -20,8 +20,6 @@ public static class DataExport
 {
     public const int CurrentVersion = 1;
 
-    private static readonly JsonSerializerOptions Json = new() { WriteIndented = true };
-
     /// <summary>Ім'я з часом: кілька копій за день не плутаються й сортуються за датою.</summary>
     public static string BackupFileName(DateTime local)
         => $"zarobitok-backup-{local.ToString("yyyy-MM-dd-HHmmss", CultureInfo.InvariantCulture)}.json";
@@ -29,7 +27,9 @@ public static class DataExport
     public static string ToBackupJson(
         ShiftState state, List<ShiftLogEntry> log, List<ExtraItem> items, List<ExtraTick> ticks,
         List<SideJob>? sideJobs = null)
-        => JsonSerializer.Serialize(new BackupData(CurrentVersion, state, log, items, ticks, sideJobs ?? new List<SideJob>()), Json);
+        => JsonSerializer.Serialize(
+            new BackupData(CurrentVersion, state, log, items, ticks, sideJobs ?? new List<SideJob>()),
+            BackupJson.Default.BackupData);
 
     /// <summary>
     /// Розбирає й перевіряє резервну копію. Повертає null, якщо файл не наш,
@@ -39,7 +39,7 @@ public static class DataExport
     {
         try
         {
-            var data = JsonSerializer.Deserialize<BackupData>(json, Json);
+            var data = JsonSerializer.Deserialize(json, BackupJson.Default.BackupData);
             if (data is null || data.Version != CurrentVersion
                 || data.State is null || data.Log is null || data.Items is null || data.Ticks is null)
                 return null;
@@ -96,8 +96,7 @@ public static class DataExport
         IEnumerable<ShiftLogEntry> log, IEnumerable<ExtraItem> items, IEnumerable<ExtraTick> ticks,
         string currency, IEnumerable<SideJob>? sideJobs = null)
     {
-        var itemList = items.ToList();
-        var tickList = ticks.ToList();
+        var index = new TicksIndex(items, ticks);
         var inv = CultureInfo.InvariantCulture;
 
         var sb = new StringBuilder();
@@ -107,7 +106,7 @@ public static class DataExport
         {
             var start = e.StartedAtUtc.ToLocalTime();
             var end = e.EndedAtUtc.ToLocalTime();
-            var extras = EarningsCalculator.TicksTotal(itemList, tickList, e.StartedAtUtc, e.EndedAtUtc);
+            var extras = index.Total(e.StartedAtUtc, e.EndedAtUtc);
 
             sb.AppendLine(string.Join(';',
                 end.ToString("yyyy-MM-dd", inv),

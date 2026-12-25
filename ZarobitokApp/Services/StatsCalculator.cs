@@ -10,6 +10,9 @@ public sealed record MonthStats(
     decimal PerHour,
     decimal PerShift);
 
+/// <summary>Завершені зміни одного дня.</summary>
+public sealed record DayTotals(decimal Earned, TimeSpan Worked, int Shifts);
+
 /// <summary>Статистика з журналу. Зміна належить дню її ЗАВЕРШЕННЯ (як усюди в апці).</summary>
 public static class StatsCalculator
 {
@@ -28,17 +31,30 @@ public static class StatsCalculator
         return (b, x);
     }
 
-    public static MonthStats ForMonth(
-        IEnumerable<ShiftLogEntry> log, IEnumerable<ExtraItem> items, IEnumerable<ExtraTick> ticks,
-        int year, int month)
+    /// <summary>Підсумок завершених змін за місцевий день (без поточної, що ще триває).</summary>
+    public static DayTotals ForDay(IEnumerable<ShiftLogEntry> log, TicksIndex extras, DateTime day)
     {
-        var index = new TicksIndex(items, ticks);
+        var earned = 0m;
+        var worked = TimeSpan.Zero;
+        var shifts = 0;
 
+        foreach (var e in log)
+        {
+            if (EndLocal(e).Date != day.Date) continue;
+            earned += ShiftTotal(e, extras);
+            worked += e.Duration;
+            shifts++;
+        }
+        return new DayTotals(earned, worked, shifts);
+    }
+
+    public static MonthStats ForMonth(IEnumerable<ShiftLogEntry> log, TicksIndex extras, int year, int month)
+    {
         var entries = log
             .Where(e => EndLocal(e) is var d && d.Year == year && d.Month == month)
             .ToList();
 
-        var total = entries.Sum(e => ShiftTotal(e, index));
+        var total = entries.Sum(e => ShiftTotal(e, extras));
         var worked = entries.Aggregate(TimeSpan.Zero, (sum, e) => sum + e.Duration);
         var days = entries.Select(e => EndLocal(e).Date).Distinct().Count();
         var hours = (decimal)worked.TotalHours;
@@ -54,15 +70,12 @@ public static class StatsCalculator
 
     /// <summary>Підсумки за останні <paramref name="days"/> днів, включно з today, від старого до нового.</summary>
     public static List<(DateTime Day, decimal Total)> LastDays(
-        IEnumerable<ShiftLogEntry> log, IEnumerable<ExtraItem> items, IEnumerable<ExtraTick> ticks,
-        DateTime today, int days)
+        IEnumerable<ShiftLogEntry> log, TicksIndex extras, DateTime today, int days)
     {
-        var index = new TicksIndex(items, ticks);
-
         // Групуємо журнал за днем один раз, а не фільтруємо весь журнал для кожного дня.
         var byDay = log
             .GroupBy(e => EndLocal(e).Date)
-            .ToDictionary(g => g.Key, g => g.Sum(e => ShiftTotal(e, index)));
+            .ToDictionary(g => g.Key, g => g.Sum(e => ShiftTotal(e, extras)));
 
         return Enumerable.Range(0, days)
             .Select(i => today.Date.AddDays(i - (days - 1)))

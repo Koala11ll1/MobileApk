@@ -37,7 +37,7 @@ public sealed class CrashLog
 
             try
             {
-                return JsonSerializer.Deserialize<List<CrashEntry>>(raw) ?? new List<CrashEntry>();
+                return JsonSerializer.Deserialize(raw, StoreJson.Default.ListCrashEntry) ?? new List<CrashEntry>();
             }
             catch (JsonException)
             {
@@ -54,7 +54,7 @@ public sealed class CrashLog
         list.Insert(0, entry with { Stack = stack, Seen = false });
         if (list.Count > MaxEntries) list.RemoveRange(MaxEntries, list.Count - MaxEntries);
 
-        _store.Set(Key, JsonSerializer.Serialize(list));
+        _store.Set(Key, JsonSerializer.Serialize(list, StoreJson.Default.ListCrashEntry));
     }
 
     /// <summary>Найновіший іще не показаний збій (і помічає всі як показані) — для діалогу при запуску.</summary>
@@ -64,7 +64,7 @@ public sealed class CrashLog
         var unseen = list.FirstOrDefault(e => !e.Seen);
         if (unseen is null) return null;
 
-        _store.Set(Key, JsonSerializer.Serialize(list.Select(e => e with { Seen = true }).ToList()));
+        _store.Set(Key, JsonSerializer.Serialize(list.Select(e => e with { Seen = true }).ToList(), StoreJson.Default.ListCrashEntry));
         return unseen;
     }
 

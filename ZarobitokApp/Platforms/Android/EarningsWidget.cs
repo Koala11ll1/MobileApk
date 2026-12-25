@@ -28,8 +28,7 @@ public class EarningsWidget : AppWidgetProvider
 
     public override void OnUpdate(Context context, AppWidgetManager manager, int[] appWidgetIds)
     {
-        foreach (var id in appWidgetIds)
-            Render(context, manager, id);
+        manager.UpdateAppWidget(appWidgetIds, BuildViews(context));
     }
 
     public override void OnReceive(Context context, Intent intent)
@@ -40,8 +39,12 @@ public class EarningsWidget : AppWidgetProvider
         // щоб випадковий тап по домашньому екрану не завершив зміну.
         // ActionUserPresent сюди з маніфесту не доходить (Android 8+ не доставляє
         // його оголошеним приймачам) — його ловить UnlockReceiver із MainApplication.
-        if (intent.Action is ActionTick or Intent.ActionUserPresent)
-            RefreshAll(context);
+        if (intent.Action is not (ActionTick or Intent.ActionUserPresent)) return;
+
+        RefreshAll(context);
+
+        // Поки зміна йде, будильник повторюється сам; опівнічний — разовий, тож ставимо наступний.
+        if (!ShiftStore.Load().IsRunning) WidgetScheduler.Sync(context);
     }
 
     public override void OnEnabled(Context context)
@@ -52,10 +55,17 @@ public class EarningsWidget : AppWidgetProvider
 
     public override void OnDisabled(Context context)
     {
-        // Останній екземпляр віджета прибрали — гасимо будильник.
+        // Останній екземпляр віджета прибрали — оновлювати більше нічого.
         WidgetScheduler.Stop(context);
         base.OnDisabled(context);
     }
+
+    /// <summary>Чи стоїть хоч один екземпляр віджета на головному екрані.</summary>
+    public static bool IsPlaced(Context context)
+        => AppWidgetManager.GetInstance(context) is { } manager && Placed(context, manager).Length > 0;
+
+    private static int[] Placed(Context context, AppWidgetManager manager)
+        => manager.GetAppWidgetIds(new ComponentName(context, "com.zarobitok.app.EarningsWidget")) ?? Array.Empty<int>();
 
     /// <summary>Перемалювати всі екземпляри віджета.</summary>
     public static void RefreshAll(Context context)
@@ -63,20 +73,17 @@ public class EarningsWidget : AppWidgetProvider
         // Тут же й перевіряємо автостоп по плану — це охоплює і хвилинний
         // будильник, і розблокування екрана, і відкриття апки (OnResume),
         // і ребут (BootReceiver), бо всі вони зрештою ведуть сюди.
-        ShiftManager.CheckAutoStop();
+        // Якщо зміна щойно завершилась, віджет уже перемальовано звідти (PushWidget).
+        if (ShiftManager.CheckAutoStop()) return;
 
         var manager = AppWidgetManager.GetInstance(context);
         if (manager is null) return;
 
-        var component = new ComponentName(context, "com.zarobitok.app.EarningsWidget");
-        var ids = manager.GetAppWidgetIds(component);
-        if (ids is null) return;
-
-        foreach (var id in ids)
-            Render(context, manager, id);
+        var ids = Placed(context, manager);
+        if (ids.Length > 0) manager.UpdateAppWidget(ids, BuildViews(context));
     }
 
-    private static void Render(Context context, AppWidgetManager manager, int widgetId)
+    private static RemoteViews BuildViews(Context context)
     {
         var state = ShiftStore.Load();
         var now = DateTime.UtcNow;
@@ -84,14 +91,12 @@ public class EarningsWidget : AppWidgetProvider
 
         var views = new RemoteViews(context.PackageName, Resource.Layout.widget_earnings);
 
-        var items = ShiftStore.LoadExtraItems();
-        var ticks = ShiftStore.LoadExtraTicks();
-
         views.SetTextViewText(Resource.Id.widget_amount,
             state.HideWidgetAmount
                 ? $"•••• {state.Currency}"
                 : EarningsCalculator.Format(
-                    EarningsCalculator.EarnedToday(state, ShiftStore.LoadLog(), items, ticks, now),
+                    StatsCalculator.ForDay(ShiftStore.LoadLog(), ShiftStore.Extras, DateTime.Today).Earned
+                        + EarningsCalculator.EarnedThisShiftWithExtras(state, ShiftStore.Extras, now),
                     state.Currency));
 
         if (state.IsRunning)
@@ -119,9 +124,8 @@ public class EarningsWidget : AppWidgetProvider
             views.SetViewVisibility(Resource.Id.widget_idle, ViewStates.Visible);
         }
 
-        BindQuickExtra(context, views, state, items, ticks);
-
-        manager.UpdateAppWidget(widgetId, views);
+        BindQuickExtra(context, views, state);
+        return views;
     }
 
     /// <summary>
@@ -129,15 +133,17 @@ public class EarningsWidget : AppWidgetProvider
     /// допзаробітку. Видима лише під час зміни. Натискання йде у закритий приймач
     /// апки, а не в публічний приймач віджета.
     /// </summary>
-    private static void BindQuickExtra(
-        Context context, RemoteViews views, Models.ShiftState state,
-        List<Models.ExtraItem> items, List<Models.ExtraTick> ticks)
+    private static void BindQuickExtra(Context context, RemoteViews views, Models.ShiftState state)
     {
-        var active = items.Where(i => !i.Archived).ToList();
-        var lastUsed = ticks.Select(t => t.ItemId).FirstOrDefault(id => active.Any(i => i.Id == id));
-        var item = active.FirstOrDefault(i => i.Id == lastUsed) ?? active.FirstOrDefault();
+        Models.ExtraItem? item = null;
+        if (state.IsRunning)
+        {
+            var active = ShiftStore.LoadExtraItems().Where(i => !i.Archived).ToList();
+            var lastUsed = ShiftStore.LoadExtraTicks().Select(t => t.ItemId).FirstOrDefault(id => active.Any(i => i.Id == id));
+            item = active.FirstOrDefault(i => i.Id == lastUsed) ?? active.FirstOrDefault();
+        }
 
-        if (!state.IsRunning || item is null)
+        if (item is null)
         {
             views.SetViewVisibility(Resource.Id.widget_extra, ViewStates.Gone);
             return;

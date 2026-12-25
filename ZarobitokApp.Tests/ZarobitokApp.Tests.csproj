@@ -11,6 +11,7 @@
     <!-- Лише чиста математика без MAUI/Android — компілюємо її напряму. -->
     <Compile Include="..\ZarobitokApp\Models\ShiftState.cs" />
     <Compile Include="..\ZarobitokApp\Services\EarningsCalculator.cs" />
+    <Compile Include="..\ZarobitokApp\Services\Json.cs" />
     <!-- Поза Android ці двоє пишуть у Preferences; у тестах його заміняє FakePreferences. -->
     <Compile Include="..\ZarobitokApp\Services\ShiftStore.cs" />
     <Compile Include="..\ZarobitokApp\Services\ShiftManager.cs" />

@@ -10,6 +10,11 @@ public partial class SideJobsPage : ContentPage
     // Довгий список у VerticalStackLayout гальмує — показуємо останні записи, решта лишається в даних і статистиці.
     private const int MaxShown = 100;
 
+    // Рядки створюємо порціями: перші — одразу, решту — між кадрами. Так сторінка відкривається миттєво.
+    private const int FirstBatch = 8, NextBatch = 6;
+    private int _batch;          // номер побудови: порції попередньої, що ще в черзі, впізнають себе й зупиняються
+    private bool _batchPending;
+
     private readonly string _currency;
 
     public SideJobsPage()
@@ -72,34 +77,74 @@ public partial class SideJobsPage : ContentPage
             return;
         }
 
-        ShiftManager.AddSideJob(new SideJob(Guid.NewGuid(), SelectedDay, title, hours, rate));
+        var job = new SideJob(Guid.NewGuid(), SelectedDay, title, hours, rate);
+        ShiftManager.AddSideJob(job);
 
         HoursEntry.Text = string.Empty;   // назву й ставку лишаємо — так швидше додати ще один день
         HoursEntry.Unfocus();
-        RenderList();
+        ShowAdded(job);
     }
+
+    /// <summary>Від нових до старих.</summary>
+    private static List<SideJob> Jobs() => ShiftStore.LoadSideJobs().OrderByDescending(j => j.Date).ToList();
 
     private void RenderList()
     {
-        var jobs = ShiftStore.LoadSideJobs()
-            .OrderByDescending(j => j.Date)
-            .ToList();
+        var jobs = Jobs();
+        ShowSummary(jobs);
+        JobsList.Children.Clear();
+        AddRows(jobs, 0, ++_batch);
+    }
 
+    private void ShowSummary(List<SideJob> jobs)
+    {
         var today = DateTime.Today;
         var month = SideJobs.ForMonth(jobs, today.Year, today.Month);
         MonthTotalLabel.Text = month.Count > 0
             ? L.F("цей місяць: {0}", EarningsCalculator.Format(month.Total, _currency))
             : string.Empty;
 
-        JobsList.Children.Clear();
         EmptyLabel.IsVisible = jobs.Count == 0;
+    }
 
-        foreach (var job in jobs.Take(MaxShown))
-            JobsList.Children.Add(BuildRow(job));
+    private void AddRows(List<SideJob> jobs, int from, int batch)
+    {
+        if (batch != _batch) return;
+
+        var count = Math.Min(jobs.Count, MaxShown);
+        var to = Math.Min(count, from + (from == 0 ? FirstBatch : NextBatch));
+        for (var i = from; i < to; i++) JobsList.Children.Add(BuildRow(jobs[i]));
+
+        _batchPending = to < count;
+        if (_batchPending) Dispatcher.DispatchDelayed(TimeSpan.FromMilliseconds(32), () => AddRows(jobs, to, batch));
+    }
+
+    /// <summary>Новий запис — один новий рядок на своєму місці, решта списку лишається як є.</summary>
+    private void ShowAdded(SideJob job)
+    {
+        var jobs = Jobs();
+        var at = jobs.FindIndex(j => j.Id == job.Id);
+        if (_batchPending || at > JobsList.Children.Count) { RenderList(); return; }
+
+        ShowSummary(jobs);
+        if (at < MaxShown) JobsList.Children.Insert(at, BuildRow(job));
+        if (JobsList.Children.Count > MaxShown) JobsList.Children.RemoveAt(MaxShown);
+    }
+
+    private void ShowDeleted(View row)
+    {
+        var jobs = Jobs();
+        ShowSummary(jobs);
+        JobsList.Children.Remove(row);
+
+        // Список довший за показане — на місце видаленого піднімається наступний, старіший.
+        var next = JobsList.Children.Count;
+        if (!_batchPending && next < Math.Min(jobs.Count, MaxShown)) JobsList.Children.Add(BuildRow(jobs[next]));
     }
 
     private View BuildRow(SideJob job)
     {
+        Border row = null!;
         var hoursText = SideJobs.FormatHours(job.Hours);
 
         var info = new VerticalStackLayout
@@ -146,7 +191,7 @@ public partial class SideJobsPage : ContentPage
                 L.T("Видалити"), L.T("Скасувати"));
             if (!ok) return;
             ShiftManager.DeleteSideJob(job.Id);
-            RenderList();
+            ShowDeleted(row);
         };
 
         var grid = new Grid
@@ -158,7 +203,7 @@ public partial class SideJobsPage : ContentPage
         grid.Add(amount, 1);
         grid.Add(delete, 2);
 
-        return new Border
+        row = new Border
         {
             BackgroundColor = ThemeManager.Get("Card"),
             Stroke = new SolidColorBrush(ThemeManager.Get("Hairline")),
@@ -167,6 +212,7 @@ public partial class SideJobsPage : ContentPage
             Padding = new Thickness(14, 8, 8, 8),
             Content = grid
         };
+        return row;
     }
 
     private async void OnCloseClicked(object? sender, EventArgs e) => await Navigation.PopModalAsync();
