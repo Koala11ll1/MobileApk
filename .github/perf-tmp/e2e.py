@@ -101,23 +101,22 @@ class Run:
         """Поле саме в тому вікні, де є кнопка ok: під діалогом видно ще й поля самої сторінки."""
         import xml.etree.ElementTree as ET
         for _ in range(12):
-            time.sleep(.8)
+            time.sleep(1)
             for win in ET.fromstring(self.d.dump_hierarchy()):
                 nodes = list(win.iter('node')); e = [n for n in nodes if n.get('class') == 'android.widget.EditText']
-                if len(e) == 1 and any(n.get('text') == ok for n in nodes):
-                    b = [int(x) for x in re.findall(r'\d+', e[0].get('bounds'))]; self.d.click((b[0] + b[2]) // 2, (b[1] + b[3]) // 2); time.sleep(.5)
-                    f = self.d(focused=True, className='android.widget.EditText', packageName=PKG); f.set_text(value); time.sleep(.4)
+                if len(e) != 1 or not any(n.get('text') == ok for n in nodes): continue
+                b = [int(x) for x in re.findall(r'\d+', e[0].get('bounds'))]; self.d.click((b[0] + b[2]) // 2, (b[1] + b[3]) // 2); time.sleep(1)
+                try:                                          # клавіатура, виїжджаючи, інколи зсуває діалог — тоді ще раз
+                    self.d(focused=True, className='android.widget.EditText', packageName=PKG).set_text(value, timeout=3); time.sleep(.4)
                     self.tap(ok); return
+                except Exception as ex: print('    діалог, ще раз:', type(ex).__name__, flush=True)
         raise RuntimeError('діалог із полем не знайдено: ' + ok)
 
     def step(self, name, f):
         try: f(); print(f'  ok   {name}', flush=True)
         except Exception as ex:
             self.fail.append(name); print(f'  FAIL {name}: {type(ex).__name__} {str(ex)[:300]}', flush=True); self.snap('FAIL_' + re.sub(r'\W+', '_', name))
-            for _ in range(2):
-                if self.d(text='Скасувати').exists: self.d(text='Скасувати').click(); time.sleep(1)
-            if self.d(text='OK').exists: self.d(text='OK').click()
-            if self.d.app_current()['package'] != PKG: self.d.press('back'); time.sleep(1)
+            stop(); sh(f'am start -n {ACT}'); time.sleep(6)      # наступні кроки — з чистого екрана, дані лишаються
 
 
 def norm_store(s):
