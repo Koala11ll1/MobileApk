@@ -14,6 +14,7 @@ namespace ZarobitokApp.Pages;
 public abstract class TabPage : ContentPage
 {
     private readonly int _generation = AppTabs.Generation;
+    private Window? _window;
     private bool _built;
 
     protected TabPage()
@@ -23,6 +24,9 @@ public abstract class TabPage : ContentPage
     }
 
     protected bool IsOnScreen { get; private set; }
+
+    /// <summary>Апку згорнуто або екран погас: таймерам нема для кого тікати.</summary>
+    protected bool IsInBackground { get; private set; }
 
     /// <summary>Інтерфейс перестворено (інша мова, нове вікно): цю вкладку вже ніхто не бачить, і вона має мовчати.</summary>
     protected bool IsRetired => _generation != AppTabs.Generation;
@@ -47,17 +51,55 @@ public abstract class TabPage : ContentPage
     /// <summary>Змінилась тема: оновити кольори, задані в коді (ті, що в XAML, міняються самі).</summary>
     protected virtual void OnColorsChanged() { }
 
+    /// <summary>Апку згорнули, поки вкладка була на виду.</summary>
+    protected virtual void OnStopped() { }
+
+    /// <summary>Повернулись у згорнуту апку. OnAppearing тоді не викликається, а надворі міг настати вже інший день.</summary>
+    protected virtual void OnResumed() => OnDataChanged();
+
     protected override void OnAppearing()
     {
         base.OnAppearing();
         EnsureBuilt();
         IsOnScreen = true;
+        Follow(Window);
     }
 
     protected override void OnDisappearing()
     {
+        Follow(null);
         IsOnScreen = false;
         base.OnDisappearing();
+    }
+
+    private void Follow(Window? window)
+    {
+        if (_window is not null)
+        {
+            _window.Stopped -= OnWindowStopped;
+            _window.Resumed -= OnWindowResumed;
+        }
+
+        _window = window;
+        IsInBackground = false;
+
+        if (_window is not null)
+        {
+            _window.Stopped += OnWindowStopped;
+            _window.Resumed += OnWindowResumed;
+        }
+    }
+
+    private void OnWindowStopped(object? sender, EventArgs e)
+    {
+        IsInBackground = true;
+        OnStopped();
+    }
+
+    private void OnWindowResumed(object? sender, EventArgs e)
+    {
+        IsInBackground = false;
+        if (!IsRetired) OnResumed();
     }
 
     private void OnStoreChanged()

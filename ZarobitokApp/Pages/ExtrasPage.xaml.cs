@@ -33,6 +33,14 @@ public partial class ExtrasPage : TabPage
         base.OnDisappearing();
     }
 
+    protected override void OnStopped() => SyncTicking(false);   // згорнуту апку про кінець зміни сповістить будильник
+
+    protected override void OnResumed()
+    {
+        if (IsStale()) Refresh();
+        else SyncTicking(ShiftStore.Load().IsRunning);
+    }
+
     /// <summary>
     /// Лічильники міняються лише від дій, тож перемальовувати їх за таймером нема чого. Таймер потрібен
     /// тільки під час зміни й лише для одного: помітити, що план вийшов і зміна завершилась сама.
@@ -76,7 +84,7 @@ public partial class ExtrasPage : TabPage
         var total = s.IsRunning ? ShiftStore.Extras.Total(s.StartedAtUtc!.Value, now) : 0m;
         ShiftExtrasTotalLabel.Text = EarningsCalculator.Format(total, s.Currency);
 
-        SyncTicking(s.IsRunning && IsOnScreen);
+        SyncTicking(s.IsRunning && IsOnScreen && !IsInBackground);
     }
 
     private async void OnAddClicked(object? sender, EventArgs e)

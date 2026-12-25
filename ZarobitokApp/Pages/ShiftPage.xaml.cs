@@ -8,9 +8,6 @@ namespace ZarobitokApp.Pages;
 public partial class ShiftPage : TabPage
 {
     private IDispatcherTimer? _timer;
-    private Window? _window;
-    private bool _inBackground;
-
     private bool _loading;
     private bool _startPicked;   // час початку вибрала людина; інакше пікер просто показує «зараз»
 
@@ -32,43 +29,19 @@ public partial class ShiftPage : TabPage
     {
         base.OnAppearing();
 
-        // Повернення у згорнуту апку вкладка сама не бачить: OnAppearing тоді не викликається.
-        _inBackground = false;
-        _window = Window;
-        if (_window is not null)
-        {
-            _window.Stopped += OnStopped;
-            _window.Resumed += OnResumed;
-        }
-
         LoadStartTimeIntoUi();
         Refresh();
     }
 
     protected override void OnDisappearing()
     {
-        if (_window is not null)
-        {
-            _window.Stopped -= OnStopped;
-            _window.Resumed -= OnResumed;
-            _window = null;
-        }
-
         StopTicking();
         base.OnDisappearing();
     }
 
-    private void OnStopped(object? sender, EventArgs e)
-    {
-        _inBackground = true;
-        StopTicking();
-    }
+    protected override void OnStopped() => StopTicking();
 
-    private void OnResumed(object? sender, EventArgs e)
-    {
-        _inBackground = false;
-        Refresh();
-    }
+    protected override void OnResumed() => Refresh();   // час, який вибрала людина, лишається
 
     /// <summary>
     /// Поки зміна триває, цифра росте щосекунди. На простому екрані міняється лише час, з якого почнеться
@@ -77,7 +50,7 @@ public partial class ShiftPage : TabPage
     /// </summary>
     private void SyncTicking(bool running)
     {
-        if (_inBackground) return;
+        if (IsInBackground) return;
 
         var next = TimeSpan.FromSeconds(running ? 1 : 60 - DateTime.Now.Second);
         if (_timer is null)
