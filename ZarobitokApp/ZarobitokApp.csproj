@@ -22,9 +22,10 @@
     <ApplicationVersion>1</ApplicationVersion>
 
     <!-- Release обрізає (trim) невикористаний код усюди, і в нашому теж. Тому рефлексії в застосунку немає:
-         JSON — через згенерований код (Services/Json.cs), прив'язки в XAML — з x:DataType. Якщо щось її
-         потребує, збірка попередить (IL2026, XC0022) — ці попередження не можна ігнорувати. -->
+         JSON — через згенерований код (Services/Json.cs), прив'язки в XAML — з x:DataType. Код, що її
+         потребує, працював би в debug і мовчки ламався б на телефоні, тому такі попередження — помилки збірки. -->
     <TrimMode>full</TrimMode>
+    <WarningsAsErrors>$(WarningsAsErrors);IL2026;IL2057;IL2070;IL2072;IL2075;IL2087;IL2090;IL2104;XC0022;XC0023;XC0025</WarningsAsErrors>
     <JsonSerializerIsReflectionEnabledByDefault>false</JsonSerializerIsReflectionEnabledByDefault>
     <!-- Тексти помилок самого MAUI десятками мов нам не потрібні. -->
     <SatelliteResourceLanguages>uk;en</SatelliteResourceLanguages>
