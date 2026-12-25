@@ -183,7 +183,7 @@ def scenario(label, apk, over=None, record=False):
 
     def shift():
         clock('13:00'); tab('Зміна'); (slide(.7), slide(.7)); R.tap('Почати зміну'); R.has('Завершити зміну'); time.sleep(1); clock('14:00'); time.sleep(2); R.note('alarms_running', alarms()); R.snap('shift_running', False)
-        tab('Додатково'); R.snap('extras_running'); R.bump('+', times=2); R.bump('+', row=1); R.snap('extras_plus'); R.bump('−'); R.snap('extras_minus')
+        R.note('store_running', norm_store(get_store())); tab('Додатково'); R.snap('extras_running'); R.bump('+', times=2); R.bump('+', row=1); R.snap('extras_plus'); R.bump('−'); R.snap('extras_minus')
         R.tap('⋯'); R.snap('extras_menu'); R.tap('Змінити ціну'); R.prompt('35', 'Зберегти'); R.snap('extras_price'); R.bump('+'); R.bump('−', times=2); R.snap('extras_price_minus')
         R.fill('Наприклад: продав ред бул', 'Кава'); R.fill('Ціна за одиницю', '40,5'); d.press('back'); time.sleep(1); R.tap('Додати тип'); time.sleep(1); R.snap('extras_new')
         R.tap('⋯', i=0); R.tap('Перейменувати'); R.prompt('Кава велика', 'Зберегти'); R.snap('extras_renamed'); R.tap('⋯'); R.tap('Прибрати зі списку'); R.tap('Прибрати'); R.snap('extras_removed')
@@ -201,6 +201,17 @@ def scenario(label, apk, over=None, record=False):
         if d.app_current()['package'] != PKG or d(textContains='Allow').exists: d(textMatches='(?i)allow').click(); time.sleep(1)
         R.note('state2', norm_store(get_store())); tab('Зміна'); R.snap('shift_new_currency')
     R.step('налаштування', setts)
+
+    def pickers():
+        """Системні вікна часу й дати: пересунути початок зміни пікером, вибрати день підробітку."""
+        clock('14:40'); tab('Зміна'); (slide(.7), slide(.7)); R.tap('Почати зміну'); R.has('Завершити зміну'); time.sleep(1)
+        e = d(className='android.widget.EditText', packageName=PKG); e.click(); time.sleep(2); R.snap('time_dialog', False)
+        if d(description='14').exists or d(text='14').exists: d(resourceId='android:id/hours').click_exists(2)
+        d(descriptionMatches='14|2').click_exists(2); time.sleep(1); d(descriptionMatches='35').click_exists(2); time.sleep(.6); d(resourceId='android:id/button1').click(); time.sleep(2)
+        R.note('moved_start', norm_store(get_store())); R.tap('Завершити зміну'); time.sleep(1)
+        tab('Додатково'); R.tap('', textStartsWith='＋ Підробіток'); d(className='android.widget.EditText', text='15.12.2026').click(); time.sleep(2); R.snap('date_dialog', False)
+        d(text='3').click_exists(3); time.sleep(.6); d(resourceId='android:id/button1').click(); time.sleep(1.5); R.snap('date_chosen'); R.tap('Закрити')
+    R.step('вибір часу й дати', pickers)
 
     def autostop():
         clock('15:00'); (slide(.7), slide(.7)); R.tap('Почати зміну'); R.has('Завершити зміну'); d.press('home'); time.sleep(1.5); clock('23:01'); time.sleep(75)

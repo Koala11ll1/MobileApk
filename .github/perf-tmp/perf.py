@@ -3,8 +3,16 @@ import sys, time, re, json, statistics as st
 from lib import *
 import uiautomator2 as u2
 
-d = u2.connect()
+d = u2.connect(); sh('settings put global hide_error_dialogs 1')
 W, H = d.window_size()
+
+
+def tab(t):
+    for _ in range(3):
+        if d(text=t).wait(timeout=10): d(text=t).click(); return
+        print('вкладки не видно, на екрані:', d.app_current(), re.findall(r'text="([^"]+)"', d.dump_hierarchy())[:12], flush=True)
+        d.press('back'); sh(f'am start -n {ACT}'); time.sleep(5)
+    raise SystemExit('екран недоступний')
 
 
 def bounds_of(**q):
@@ -57,11 +65,11 @@ def measure(label, ds):
     swipes(); time.sleep(1)                                   # перший прохід — прогрів (створення екранів)
     sh(f'dumpsys gfxinfo {PKG} reset'); r['swipe'] = delta(swipes, 8); r['gfx'] = gfx()
 
-    d(text='Додатково').click(timeout=10); time.sleep(4)
+    tab('Додатково'); time.sleep(4)
     x, y = bounds_of(text='+')
     r['plus'] = delta(lambda: [(sh(f'input tap {x} {y}'), time.sleep(.5)) for _ in range(10)], 10)
 
-    d(text='Параметри').click(timeout=10); time.sleep(3)
+    tab('Параметри'); time.sleep(3)
     e = [d(className='android.widget.EditText', instance=i).info['bounds'] for i in (0, 1)]
     c = [((b['left'] + b['right']) // 2, (b['top'] + b['bottom']) // 2) for b in e]
     sh(f'input tap {c[0][0]} {c[0][1]}'); time.sleep(2)
@@ -80,7 +88,7 @@ def measure(label, ds):
 
 
 apks = dict(a.split('=', 1) for a in sys.argv[1:]); allr = {}
-install(apks['base']); put_store(dataset(20, 3)); [(sh(f'am start -S -W -n {ACT}'), time.sleep(3)) for _ in range(6)]   # розігріти емулятор
+install(list(apks.values())[0]); put_store(dataset(20, 3)); [(sh(f'am start -S -W -n {ACT}'), time.sleep(3)) for _ in range(6)]   # розігріти емулятор
 for rnd in range(2):
     for label, apk in (list(apks.items()) if rnd % 2 == 0 else list(apks.items())[::-1]):
         install(apk); adb('logcat', '-c')
