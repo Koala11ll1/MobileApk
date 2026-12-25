@@ -156,6 +156,7 @@ def scenario(label, apk, over=None, record=False):
     launch = lambda: (sh(f'am start -n {ACT}'), time.sleep(6))
 
     def tab(t): R.tap(t); time.sleep(1.5)
+    def begin(): tab('Додатково'); tab('Зміна'); (slide(.7), slide(.7)); R.tap('Почати зміну')      # стара версія оновлює «початок» лише при появі вкладки
 
     def tabs():
         launch(); R.has('Зміна не активна', 20); R.snap('shift_idle'); tab('Додатково'); R.snap('extras_idle'); tab('Журнал'); time.sleep(2); R.snap('history')
@@ -213,18 +214,15 @@ def scenario(label, apk, over=None, record=False):
     R.step('налаштування', setts)
 
     def pickers():
-        """Системні вікна часу й дати: пересунути початок зміни пікером, вибрати день підробітку."""
-        clock('14:40'); tab('Зміна'); (slide(.7), slide(.7)); R.tap('Почати зміну'); R.has('Завершити зміну'); time.sleep(1)
-        e = d(className='android.widget.EditText', packageName=PKG); e.click(); time.sleep(2); R.snap('time_dialog', False)
-        if d(description='14').exists or d(text='14').exists: d(resourceId='android:id/hours').click_exists(2)
-        d(descriptionMatches='14|2').click_exists(2); time.sleep(1); d(descriptionMatches='35').click_exists(2); time.sleep(.6); d(resourceId='android:id/button1').click(); time.sleep(2)
-        R.note('moved_start', norm_store(get_store())); R.tap('Завершити зміну'); time.sleep(1)
+        """Системні вікна часу й дати: пересунути початок зміни, отримати відмову за накладку, вибрати день підробітку."""
+        clock('14:40'); begin(); R.has('Завершити зміну'); time.sleep(1); pick_time(d, '14', '35', lambda: R.snap('time_dialog', False)); R.snap('moved_shift', False); R.note('moved_start', norm_store(get_store()))
+        pick_time(d, '13', '45'); R.snap('start_refused', False); R.tap('OK'); R.note('refused_start', norm_store(get_store())); R.tap('Завершити зміну'); time.sleep(1)
         tab('Додатково'); R.tap('', textStartsWith='＋ Підробіток'); d(className='android.widget.EditText', text='15.12.2026').click(); time.sleep(2); R.snap('date_dialog', False)
-        d(text='3').click_exists(3); time.sleep(.6); d(resourceId='android:id/button1').click(); time.sleep(1.5); R.snap('date_chosen'); R.tap('Закрити')
+        d(text='3').click(timeout=8); time.sleep(.6); d(resourceId='android:id/button1').click(); time.sleep(1.5); R.snap('date_chosen'); R.tap('Закрити')
     R.step('вибір часу й дати', pickers)
 
     def autostop():
-        clock('15:00'); (slide(.7), slide(.7)); R.tap('Почати зміну'); R.has('Завершити зміну'); d.press('home'); time.sleep(1.5); clock('23:01'); time.sleep(75)
+        clock('15:00'); begin(); R.has('Завершити зміну'); d.press('home'); time.sleep(1.5); clock('23:01'); time.sleep(75)
         R.note('autostop_store', norm_store(get_store())); R.note('autostop_notification', notifications()); launch(); R.snap('after_autostop'); R.note('alarms_idle', alarms())
     R.step('автозавершення у фоні + сповіщення', autostop)
 
@@ -266,7 +264,7 @@ def scenario(label, apk, over=None, record=False):
 
     def widget():
         adb('install', '-r', os.path.dirname(os.path.abspath(__file__)) + '/host/out/host.apk'); sh('appwidget grantbind --package t.host --user 0')
-        sh('am start -n t.host/.HostActivity'); time.sleep(4); R.snap('widget_idle'); launch(); tab('Зміна'); (slide(.7), slide(.7)); R.tap('Почати зміну'); time.sleep(1)
+        sh('am start -n t.host/.HostActivity'); time.sleep(4); R.snap('widget_idle'); launch(); begin(); time.sleep(1)
         sh('am start -n t.host/.HostActivity'); time.sleep(3); R.snap('widget_running', False); R.note('alarms_widget', alarms()); d(textStartsWith='+1').click(timeout=8); time.sleep(2); R.snap('widget_plus', False)
         if not record: stop(); time.sleep(1); d(textStartsWith='+1').click(timeout=8); time.sleep(6); R.snap('widget_plus_cold', False); R.note('widget_store', norm_store(get_store()))
         launch(); tab('Додатково'); R.snap('extras_after_widget', False); tab('Зміна'); R.tap('Завершити зміну'); sh('am start -n t.host/.HostActivity'); time.sleep(3); R.snap('widget_stopped')
@@ -279,7 +277,7 @@ def scenario(label, apk, over=None, record=False):
     if not record: R.step('північ', midnight)
 
     def reboot():
-        clock('00:30', '1216'); launch(); tab('Зміна'); R.tap('Почати зміну'); time.sleep(1); sh(f'am broadcast -a android.intent.action.MY_PACKAGE_REPLACED -n {PKG}/{PKG}.BootReceiver'); time.sleep(2); R.note('alarms_boot', alarms())
+        clock('00:30', '1216'); launch(); begin(); time.sleep(1); sh(f'am broadcast -a android.intent.action.MY_PACKAGE_REPLACED -n {PKG}/{PKG}.BootReceiver'); time.sleep(2); R.note('alarms_boot', alarms())
         stop(); launch(); tab('Зміна'); R.snap('relaunch', False); R.tap('Завершити зміну'); R.note('final_store', norm_store(get_store()))
     if not record: R.step('перезапуск', reboot)
 
@@ -298,25 +296,37 @@ def save_profile(path, port=9999):
     open(path, 'wb').write(buf); print('профіль:', len(buf), 'байтів', buf[:12])
 
 
-def picker_probe(*pairs):
-    """Лише вибір часу: стан після кожного дотику, обидві версії на одному емуляторі."""
-    adb('root'); time.sleep(2); sh('settings put global auto_time 0'); sh('cmd alarm set-timezone Europe/Kyiv'); sh('settings put system screen_off_timeout 1800000')
-    for rnd in range(3):
-        for pair in (pairs if rnd % 2 == 0 else pairs[::-1]):
-            label, apk = pair.split('=', 1); install(apk); clock('14:00'); adb('logcat', '-c'); seed_fixed(); R = Run(f'pick_{label}'); d = R.d; R.calm()
-            def state(what):
-                raw = d.dump_hierarchy(); t = re.findall(r'text="([^"]+)"', raw); w = sh('dumpsys window | grep mCurrentFocus').split('u0 ')[-1].strip('}')
-                st = get_store()['shift_state_json'].get('StartedAtUtc'); sel = re.findall(r'content-desc="([^"]+)"[^>]*selected="true"', raw)
-                print(f'  [{label} {rnd}] {what:<26} фокус={w[:70]} вкладка={sel} старт={st} кнопка={[x for x in t if x in ("Почати зміну", "Завершити зміну")]} вікно={[x for x in t if x in ("OK", "Cancel", "Не збережено")]}', flush=True)
-            sh(f'am start -n {ACT}'); time.sleep(8); R.calm(); state('відкрито')
-            R.tap('Почати зміну'); time.sleep(2); state('почали зміну')
-            d(className='android.widget.EditText', packageName=PKG).click(); time.sleep(2.5); state('вікно часу')
-            d(resourceId='android:id/toggle_mode').click_exists(3); time.sleep(1.5)
-            e = d(resourceId='android:id/input_minute'); print('    текстове поле хвилин:', e.exists); e.exists and e.set_text('45'); h = d(resourceId='android:id/input_hour'); h.exists and h.set_text('13'); time.sleep(1); state('ввели 13:45')
-            d(resourceId='android:id/button1').click(); time.sleep(2.5); state('OK у вікні часу')
-            d(text='Завершити зміну').click(); time.sleep(2.5); state('завершили зміну')
-            d(text='Додатково').click(); time.sleep(2.5); state('вкладка Додатково')
-            crashes()
+def pick_time(d, h, m, seen=lambda: None):
+    """Вибрати час у системному вікні, вписавши цифри."""
+    d(className='android.widget.EditText', packageName=PKG).click(); time.sleep(2.5); seen()
+    d(resourceId='android:id/toggle_mode').click(timeout=8); time.sleep(1.5)
+    d(resourceId='android:id/input_hour').set_text(h); d(resourceId='android:id/input_minute').set_text(m); time.sleep(.8)
+    d(resourceId='android:id/button1').click(); time.sleep(2.5)
+
+
+def start_probe(*pairs):
+    """З якого часу починається зміна: екран простояв відкритим, апку лишили на ніч, час вибрала людина. Плюс робота згорнутої апки."""
+    K = dt.timezone(dt.timedelta(hours=2)); loc = lambda x: dt.datetime.fromisoformat(x[:19].rstrip('Z') + '+00:00').astimezone(K).strftime('%d.%m %H:%M')
+    adb('root'); time.sleep(2); sh('settings put global auto_time 0'); sh('settings put global auto_time_zone 0'); sh('cmd alarm set-timezone Europe/Kyiv'); sh('settings put system screen_off_timeout 1800000')
+    for pair in pairs:
+        label, apk = pair.split('=', 1); install(apk); clock('14:00'); adb('logcat', '-c'); seed_fixed(); R = Run(f'start_{label}'); d = R.d; R.calm()
+        def say(what):
+            s = get_store(); st = s['shift_state_json'].get('StartedAtUtc'); f = d(className='android.widget.EditText', packageName=PKG)
+            new = [f"{loc(e['StartedAtUtc'])}–{loc(e['EndedAtUtc'])} {e['Earned']:.0f}₴" for e in s['shift_log_json'] if e['EndedAtUtc'] > '2026-12-15T11']
+            print(f"  [{label}] {what:<44} поле: {f.get_text() if f.exists else '—':<6} зміна: {'з ' + loc(st) if st else 'не йде':<14} нове в журналі: {new}", flush=True)
+        def icon(): sh(f'am start -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -f 0x10200000 -n {ACT}'); time.sleep(4)
+        icon(); time.sleep(4); R.calm(); say('14:00 відкрили апку')
+        clock('14:20'); time.sleep(62); say('екран стоїть відкритим, уже 14:21')
+        R.tap('Почати зміну'); say('«Почати» о 14:21')
+        clock('18:00'); time.sleep(2); R.tap('Завершити зміну'); say('«Завершити» о 18:00')
+        d.press('home'); time.sleep(3); clock('09:00', '1216'); time.sleep(2); p = pid(); icon(); say(f'ранок, 09:00, відкрили (той самий процес: {p == pid()})')
+        R.tap('Почати зміну'); time.sleep(1.5); say('«Почати» о 09:00')
+        stop(); clock('10:00', '1217'); seed_fixed(); icon(); time.sleep(3); pick_time(d, '08', '30'); say('10:00, вибрали 08:30')
+        d.press('home'); time.sleep(3); icon(); say('згорнули й повернулись'); time.sleep(62); say('минула хвилина')
+        R.tap('Почати зміну'); say('«Почати»')
+        t = pid(); a = cpu(); time.sleep(10); b = cpu(); d.press('home'); time.sleep(2.5); c = cpu(); time.sleep(6); e = cpu()
+        print(f"  [{label}] головний потік: на екрані {(b[1] - a[1]) / 10:.1f} мс/с, згорнута {(e[1] - c[1]) / 6:.1f} мс/с", flush=True)
+        icon(); say('повернулись до зміни'); x = d(textStartsWith='Зміна триває').get_text(); time.sleep(3); print(f"  [{label}] лічильник іде далі: {x} → {d(textStartsWith='Зміна триває').get_text()}; збоїв: {len(crashes())}", flush=True)
 
 
 def alarms():
@@ -371,7 +381,7 @@ def diff(a, b):
 
 if __name__ == '__main__':
     if sys.argv[1] == 'run': scenario(*sys.argv[2:])
-    elif sys.argv[1] == 'pick': picker_probe(*sys.argv[2:])
+    elif sys.argv[1] == 'pick': start_probe(*sys.argv[2:])
     elif sys.argv[1] == 'record':
         adb('root'); time.sleep(2); sh('setprop debug.mono.profile aot:port=9999'); scenario('record', sys.argv[2], None, True); save_profile(sys.argv[3])
     else: diff(*sys.argv[2:4])
