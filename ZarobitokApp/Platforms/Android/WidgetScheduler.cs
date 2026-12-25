@@ -23,6 +23,9 @@ public static class WidgetScheduler
     /// </summary>
     private const long IntervalMs = 60_000;
 
+    /// <summary>Найвужче вікно неточного будильника, яке дозволяє Android 12+. Звичайний Set() міг би запізнитись на годину.</summary>
+    private const long WindowMs = 10 * 60_000;
+
     private const int RequestCode = 7001;
 
     public static void Stop(Context context)
@@ -49,9 +52,10 @@ public static class WidgetScheduler
 
     /// <summary>Зміна не йде — сума за день зміниться лише опівночі, коли «сьогодні» почнеться з нуля.</summary>
     private static void AtMidnight(Context context)
-        => ((AlarmManager?)context.GetSystemService(Context.AlarmService))?.Set(
+        => ((AlarmManager?)context.GetSystemService(Context.AlarmService))?.SetWindow(
             AlarmType.Rtc,                      // теж не будить: спрацює, коли телефон прокинеться
             new DateTimeOffset(DateTime.Today.AddDays(1)).ToUnixTimeMilliseconds() + 1000,
+            WindowMs,
             BuildPendingIntent(context));
 
     private static PendingIntent BuildPendingIntent(Context context)

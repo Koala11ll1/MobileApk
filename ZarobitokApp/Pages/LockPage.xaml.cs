@@ -155,7 +155,7 @@ public partial class LockPage : ContentPage
     // Фізична кнопка "назад" не повинна обходити замок.
     protected override bool OnBackButtonPressed()
     {
-        if (_mode != LockMode.Unlock) _ = FinishAsync(false);
+        if (_mode != LockMode.Unlock && !_checking) _ = FinishAsync(false);
         return true;
     }
 

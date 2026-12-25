@@ -42,11 +42,18 @@
     <AndroidAapt2LinkExtraArgs>-c uk,en</AndroidAapt2LinkExtraArgs>
     <!-- Стара схема підпису (v1) потрібна лише до Android 7, а ми підтримуємо від 7.0: вистачає v2 і v3. -->
     <AndroidApkSignerAdditionalArguments>--v1-signing-enabled false</AndroidApkSignerAdditionalArguments>
+    <!-- Власний AOT-профіль замість загального від MAUI (див. нижче). -->
+    <MauiUseDefaultAotProfile>false</MauiUseDefaultAotProfile>
   </PropertyGroup>
 
   <ItemGroup>
     <!-- Метадані Kotlin Multiplatform потрібні компілятору, а не телефону. -->
     <AndroidPackagingOptionsExclude Include="$([MSBuild]::Escape('*Main/default/*'))" />
+
+    <!-- Методи MAUI, .NET і AndroidX, які справді виконує цей застосунок: їх компілюємо заздалегідь, решту — ні.
+         Записано під час проходу всіма екранами. Загальний профіль MAUI пропускав тисячі потрібних методів
+         (телефон компілював їх на льоту) і тягнув ще більше зайвих. Застарілий профіль нічого не ламає. -->
+    <AndroidAotProfile Include="$(MSBuildProjectDirectory)/Platforms/Android/startup.aotprofile" />
   </ItemGroup>
 
   <ItemGroup>
