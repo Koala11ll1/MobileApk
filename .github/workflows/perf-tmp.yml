@@ -18,8 +18,6 @@ jobs:
         include:
           - { label: base, ref: 5ed27e6c2d334c5aac7256a663ebd22142ba84fd, args: '' }
           - { label: new, ref: '', args: '' }
-          - { label: nolz4, ref: '', args: '-p:AndroidEnableAssemblyCompression=false' }
-          - { label: blank, ref: '', args: '-p:AndroidLinkTool=r8 -p:ApplicationId=com.companyname.blank' }
     steps:
       - uses: actions/checkout@v4
         with: { ref: '${{ matrix.ref || github.sha }}' }
@@ -47,7 +45,7 @@ jobs:
     timeout-minutes: 60
     strategy:
       fail-fast: false
-      matrix: { mode: [perf, perf-lz4, floor] }
+      matrix: { mode: [e2e-base, e2e-new] }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -75,7 +73,6 @@ jobs:
 
   diff:
     needs: emulator
-    if: false
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

@@ -262,8 +262,14 @@ def scenario(label, apk, over=None, record=False):
         launch(); tab('Додатково'); R.snap('extras_after_widget', False); tab('Зміна'); R.tap('Завершити зміну'); sh('am start -n t.host/.HostActivity'); time.sleep(3); R.snap('widget_stopped')
     R.step('віджет', widget)
 
+    def midnight():
+        """Зміна не йде, віджет на екрані, настала нова доба: «сьогодні» має початись із нуля."""
+        sh('am start -n t.host/.HostActivity'); time.sleep(3); R.note('alarms_idle_widget', alarms()); R.snap('widget_before_midnight', False)
+        sh('date 121600152026.00'); time.sleep(8); R.snap('widget_after_midnight', False); R.note('alarms_after_midnight', alarms())
+    if not record: R.step('північ', midnight)
+
     def reboot():
-        launch(); tab('Зміна'); R.tap('Почати зміну'); time.sleep(1); sh(f'am broadcast -a android.intent.action.MY_PACKAGE_REPLACED -n {PKG}/{PKG}.BootReceiver'); time.sleep(2); R.note('alarms_boot', alarms())
+        clock('00:30', '1216'); launch(); tab('Зміна'); R.tap('Почати зміну'); time.sleep(1); sh(f'am broadcast -a android.intent.action.MY_PACKAGE_REPLACED -n {PKG}/{PKG}.BootReceiver'); time.sleep(2); R.note('alarms_boot', alarms())
         stop(); launch(); tab('Зміна'); R.snap('relaunch', False); R.tap('Завершити зміну'); R.note('final_store', norm_store(get_store()))
     if not record: R.step('перезапуск', reboot)
 
