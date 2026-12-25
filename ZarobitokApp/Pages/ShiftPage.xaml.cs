@@ -5,48 +5,22 @@ using ZarobitokApp.Services;
 
 namespace ZarobitokApp.Pages;
 
-public partial class ShiftPage : ContentPage
+public partial class ShiftPage : TabPage
 {
     private IDispatcherTimer? _timer;
     private bool _loading;
+    private bool _startPicked;   // час початку вибрала людина; інакше пікер просто показує «зараз»
 
-    // Журнал, типи допзаробітку й тіки кешуємо: Refresh() бігає щосекунди,
-    // а розбирати JSON на кожен тик заради підсумку за день — марна робота.
-    // Кеш оновлюється при відкритті сторінки й одразу після старту/стопу зміни.
-    private List<ShiftLogEntry> _log = new();
-    private List<ExtraItem> _items = new();
-    private List<ExtraTick> _ticks = new();
+    // Завершені сьогодні зміни міняються лише разом із даними (або опівночі), а Refresh() бігає щосекунди:
+    // підсумок за них рахуємо один раз на версію даних, щосекунди — тільки поточну зміну.
+    private DayTotals _doneToday = new(0m, TimeSpan.Zero, 0);
+    private (int Version, DateTime Day) _doneFor = (-1, default);
 
-    private bool _visible;
-    private readonly int _generation = AppTabs.Generation;
+    protected override void Build() => InitializeComponent();
 
-    public ShiftPage()
+    /// <summary>Зміну могли почати, завершити чи виправити ззовні: ярлик, автостоп, журнал.</summary>
+    protected override void OnDataChanged()
     {
-        InitializeComponent();
-
-        // Зміну могли почати/завершити ззовні (ярлик, автостоп, правка журналу) —
-        // кеш має це підхопити. Екран перемальовуємо лише коли він на виду,
-        // щоб не оживляти таймер на прихованій вкладці.
-        ShiftManager.Changed += () => MainThread.BeginInvokeOnMainThread(OnDataChanged);
-    }
-
-    private int _cacheVersion = -1;
-
-    private void ReloadCaches()
-    {
-        _log = ShiftStore.LoadLog();
-        _items = ShiftStore.LoadExtraItems();
-        _ticks = ShiftStore.LoadExtraTicks();
-        _cacheVersion = ShiftManager.Version;
-    }
-
-    private void OnDataChanged()
-    {
-        // Прихований екран нічого не перечитує — це б вкрало кадри в того, що зараз на виду.
-        // Кеш застаріє за версією, і OnAppearing його оновить.
-        if (!_visible || _generation != AppTabs.Generation) return;
-
-        ReloadCaches();
         LoadStartTimeIntoUi();
         Refresh();
     }
@@ -54,73 +28,77 @@ public partial class ShiftPage : ContentPage
     protected override void OnAppearing()
     {
         base.OnAppearing();
-        _visible = true;
 
-        if (_cacheVersion != ShiftManager.Version) ReloadCaches();
         LoadStartTimeIntoUi();
-
         Refresh();
     }
 
     protected override void OnDisappearing()
     {
-        _visible = false;
-        _timer?.Stop();
-        _timer = null;
+        StopTicking();
         base.OnDisappearing();
     }
 
+    protected override void OnStopped() => StopTicking();
+
+    protected override void OnResumed() => Refresh();   // час, який вибрала людина, лишається
+
     /// <summary>
-    /// Секундний тікер потрібен лише поки зміна триває — цифра оновлюється
-    /// щосекунди тільки тоді. Коли зміна не активна, простій екран нічого
-    /// не показує, що б мінялось раз на секунду, тож таймер просто гаситься:
-    /// це прибирає фонову роботу (парсинг, LINQ) саме тоді, коли вона нікому
-    /// не потрібна, а конкурує за UI-потік зі свайпом між вкладками.
+    /// Поки зміна триває, цифра росте щосекунди. На простому екрані міняється лише час, з якого почнеться
+    /// зміна (і підсумок дня опівночі), — для цього досить раз на хвилину. Згорнута апка не тікає зовсім:
+    /// кінець зміни відлічує будильник, а свіжі цифри рахуються при поверненні.
     /// </summary>
     private void SyncTicking(bool running)
     {
-        if (running)
-        {
-            if (_timer is not null) return;
+        if (IsInBackground) return;
 
+        var next = TimeSpan.FromSeconds(running ? 1 : 60 - DateTime.Now.Second);
+        if (_timer is null)
+        {
             _timer = Dispatcher.CreateTimer();
-            _timer.Interval = TimeSpan.FromSeconds(1);
             _timer.Tick += (_, _) =>
             {
-                if (_generation != AppTabs.Generation) { _timer?.Stop(); _timer = null; return; }
-                Refresh();
+                if (IsRetired) StopTicking();
+                else Refresh();
             };
-            _timer.Start();
         }
-        else
+        else if (running && _timer.Interval == next)
         {
-            _timer?.Stop();
-            _timer = null;
+            return;   // уже тікає щосекунди
         }
+
+        _timer.Stop();
+        _timer.Interval = next;
+        _timer.Start();
+    }
+
+    private void StopTicking()
+    {
+        _timer?.Stop();
+        _timer = null;
     }
 
     private void Refresh()
     {
-        // Якщо план щойно вийшов — зміна автоматично зупиниться тут,
-        // і журнал (з новим записом) та пікер треба перечитати заново,
-        // інакше кеш лишиться застарілим до наступного відкриття сторінки.
-        if (ShiftManager.CheckAutoStop())
-        {
-            _log = ShiftStore.LoadLog();
-            LoadStartTimeIntoUi();
-        }
+        // Якщо план щойно вийшов — зміна автоматично зупиниться тут, і пікер
+        // має показати час для наступної.
+        if (ShiftManager.CheckAutoStop()) LoadStartTimeIntoUi();
 
         var s = ShiftStore.Load();
         var now = DateTime.UtcNow;
-        var today = DateTime.Today;
 
-        var thisShift = EarningsCalculator.EarnedThisShiftWithExtras(s, _items, _ticks, now);
+        var current = (ShiftManager.Version, DateTime.Today);
+        if (_doneFor != current)
+        {
+            _doneToday = StatsCalculator.ForDay(ShiftStore.LoadLog(), ShiftStore.Extras, DateTime.Today);
+            _doneFor = current;
+        }
+
+        var thisShift = EarningsCalculator.EarnedThisShiftWithExtras(s, ShiftStore.Extras, now);
         var paid = EarningsCalculator.PaidElapsed(s, now);
 
-        // Рахуємо один раз і на AmountLabel, і на TodayLabel — це та сама
-        // сума, а TicksTotal усередині неї небезкоштовна (LINQ + словник).
-        var todayTotalText = EarningsCalculator.Format(
-            EarningsCalculator.EarnedToday(s, _log, _items, _ticks, now), s.Currency);
+        var todayTotal = _doneToday.Earned + thisShift;
+        var todayTotalText = EarningsCalculator.Format(todayTotal, s.Currency);
 
         AmountLabel.Text = todayTotalText;
 
@@ -137,12 +115,9 @@ public partial class ShiftPage : ContentPage
             ? EarningsCalculator.FormatDuration(planned - paid)
             : "—";
 
-        var todayEntries = _log.Where(e => e.EndedAtUtc.ToLocalTime().Date == today).ToList();
         TodayLabel.Text = todayTotalText;
-        TodayCountLabel.Text = todayEntries.Count.ToString();
-
-        var todayWorked = todayEntries.Aggregate(TimeSpan.Zero, (sum, e) => sum + e.Duration) + paid;
-        TodayHoursLabel.Text = EarningsCalculator.FormatDuration(todayWorked);
+        TodayCountLabel.Text = _doneToday.Shifts.ToString();
+        TodayHoursLabel.Text = EarningsCalculator.FormatDuration(_doneToday.Worked + paid);
 
         RateLabel.Text = s.HasRateSchedule
             ? L.F("{0:0.##} {1}/год (зараз)", RateSchedule.RateAt(s, now), s.Currency)
@@ -151,7 +126,7 @@ public partial class ShiftPage : ContentPage
         TodayNetRow.IsVisible = s.TaxPercent > 0;
         if (s.TaxPercent > 0)
             TodayNetLabel.Text = EarningsCalculator.Format(
-                StatsCalculator.Net(EarningsCalculator.EarnedToday(s, _log, _items, _ticks, now), s.TaxPercent), s.Currency);
+                StatsCalculator.Net(todayTotal, s.TaxPercent), s.Currency);
 
         if (s.IsRunning)
         {
@@ -166,6 +141,8 @@ public partial class ShiftPage : ContentPage
         }
         else
         {
+            if (!_startPicked) LoadStartTimeIntoUi();
+
             ElapsedLabel.Text = L.T("Зміна не активна");
             ShiftProgress.Progress = 0;
 
@@ -179,25 +156,36 @@ public partial class ShiftPage : ContentPage
         SyncTicking(s.IsRunning);
     }
 
-    private void OnToggleClicked(object? sender, EventArgs e)
+    private async void OnToggleClicked(object? sender, EventArgs e)
     {
+        string? error = null;
         if (ShiftStore.Load().IsRunning) ShiftManager.StopShift();
-        else ShiftManager.StartShiftAt(ToUtcStart(StartTimePicker.Time));
+        else error = _startPicked
+            ? ShiftManager.StartShiftAt(ToUtcStart(StartTimePicker.Time))
+            : ShiftManager.StartShift();
 
-        ReloadCaches();
         LoadStartTimeIntoUi();
         Refresh();
+
+        if (error is not null) await DisplayAlert(L.T("Не збережено"), error, "OK");
     }
 
-    private void OnStartTimeChanged(object? sender, PropertyChangedEventArgs e)
+    private async void OnStartTimeChanged(object? sender, PropertyChangedEventArgs e)
     {
         if (_loading || e.PropertyName != TimePicker.TimeProperty.PropertyName) return;
 
         // Поки зміна не запущена, пікер — просто заготовка на майбутній старт.
-        if (!ShiftStore.Load().IsRunning) return;
+        if (!ShiftStore.Load().IsRunning)
+        {
+            _startPicked = true;
+            return;
+        }
 
-        ShiftManager.SetShiftStart(ToUtcStart(StartTimePicker.Time));
+        var error = ShiftManager.SetShiftStart(ToUtcStart(StartTimePicker.Time));
+        if (error is not null) LoadStartTimeIntoUi();   // повернути в пікер справжній початок
         Refresh();
+
+        if (error is not null) await DisplayAlert(L.T("Не збережено"), error, "OK");
     }
 
     /// <summary>
@@ -214,6 +202,7 @@ public partial class ShiftPage : ContentPage
     private void LoadStartTimeIntoUi()
     {
         _loading = true;
+        _startPicked = false;
         var s = ShiftStore.Load();
         StartTimePicker.Format = s.Use12Hour ? "h:mm tt" : "HH:mm";
 

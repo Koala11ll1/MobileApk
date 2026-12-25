@@ -6,7 +6,7 @@
     android:minResizeHeight="70dp"
     android:targetCellWidth="3"
     android:targetCellHeight="1"
-    android:updatePeriodMillis="1800000"
+    android:updatePeriodMillis="0"
     android:initialLayout="@layout/widget_earnings"
     android:previewLayout="@layout/widget_earnings"
     android:resizeMode="horizontal|vertical"

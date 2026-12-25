@@ -3,12 +3,12 @@ using ZarobitokApp.Services;
 
 namespace ZarobitokApp.Pages;
 
-public partial class StatsPage : ContentPage
+public partial class StatsPage : TabPage
 {
     private const double ChartBarMaxHeight = 80;
 
-    private bool _visible;
-    private readonly int _generation = AppTabs.Generation;
+    private readonly (Label Total, BoxView Bar, Label Day)[] _bars = new (Label, BoxView, Label)[7];
+
     private int _shownVersion = -1;
     private DateTime _shownDay;
 
@@ -18,38 +18,22 @@ public partial class StatsPage : ContentPage
 
     private static DateTime FirstOfMonth(DateTime d) => new(d.Year, d.Month, 1);
 
-    public StatsPage()
-    {
-        InitializeComponent();
-        ShiftManager.Changed += () => MainThread.BeginInvokeOnMainThread(() => { if (_visible && _generation == AppTabs.Generation) Refresh(); });
+    protected override void Build() => InitializeComponent();
 
-        // Заздалегідь, поки користувач на першому екрані, а не під час першого свайпу.
-        UiTiming.RunLater(TimeSpan.FromSeconds(3), () => { if (_generation == AppTabs.Generation && IsStale()) Refresh(); });
+    public override void Prefill() { if (IsStale()) Refresh(); }
 
-        // Колір стовпчиків графіка задається в коді.
-        ThemeManager.Changed += () =>
-        {
-            if (_generation != AppTabs.Generation) return;
-            _shownVersion = -1;
-            if (_visible) Refresh();
-        };
-    }
+    protected override void OnDataChanged() { if (IsStale()) Refresh(); }
+
+    protected override void OnColorsChanged() => Refresh();   // стовпчики графіка фарбуються в коді
 
     private bool IsStale() => _shownVersion != ShiftManager.Version || _shownDay != DateTime.Today;
 
     protected override void OnAppearing()
     {
         base.OnAppearing();
-        _visible = true;
 
         if (!IsStale()) return;
-        UiTiming.RunLater(UiTiming.AfterSwipe, () => { if (_visible && IsStale()) Refresh(); });
-    }
-
-    protected override void OnDisappearing()
-    {
-        _visible = false;
-        base.OnDisappearing();
+        UiTiming.RunLater(UiTiming.AfterSwipe, () => { if (IsOnScreen && IsStale()) Refresh(); });
     }
 
     private void Refresh()
@@ -59,8 +43,7 @@ public partial class StatsPage : ContentPage
 
         var s = ShiftStore.Load();
         var log = ShiftStore.LoadLog();
-        var items = ShiftStore.LoadExtraItems();
-        var ticks = ShiftStore.LoadExtraTicks();
+        var extras = ShiftStore.Extras;
 
         var today = DateTime.Today;
         var current = FirstOfMonth(today);
@@ -74,8 +57,8 @@ public partial class StatsPage : ContentPage
         if (_month > current) _month = current;
 
         var prev = _month.AddMonths(-1);
-        var month = StatsCalculator.ForMonth(log, items, ticks, _month.Year, _month.Month);
-        var previous = StatsCalculator.ForMonth(log, items, ticks, prev.Year, prev.Month);
+        var month = StatsCalculator.ForMonth(log, extras, _month.Year, _month.Month);
+        var previous = StatsCalculator.ForMonth(log, extras, prev.Year, prev.Month);
 
         MonthTitleButton.Text = $"{L.Months[_month.Month - 1]} {_month.Year}  ▾";
         NextMonthButton.IsEnabled = _month < current;
@@ -129,7 +112,7 @@ public partial class StatsPage : ContentPage
         WorkedLabel.Text = EarningsCalculator.FormatDuration(month.Worked);
         CountsLabel.Text = $"{month.Shifts} / {month.ShiftDays}";
 
-        RenderChart(StatsCalculator.LastDays(log, items, ticks, today, 7), today);
+        RenderChart(StatsCalculator.LastDays(log, extras, today, _bars.Length), today);
     }
 
     // ---- Вибір місяця ----
@@ -150,7 +133,7 @@ public partial class StatsPage : ContentPage
 
     private async void OnPickMonthClicked(object? sender, EventArgs e)
     {
-        var months = StatsCalculator.MonthsWithData(ShiftStore.LoadLog(), DateTime.Today);
+        var months = StatsCalculator.MonthsWithData(ShiftStore.LoadLog(), DateTime.Today, ShiftStore.LoadSideJobs());
         var names = months.Select(m => $"{L.Months[m.Month - 1]} {m.Year}").ToArray();
 
         var choice = await DisplayActionSheet(L.T("Оберіть місяць"), L.T("Скасувати"), null, names);
@@ -188,9 +171,9 @@ public partial class StatsPage : ContentPage
             var s = ShiftStore.Load();
             var data = ReportBuilder.Build(
                 ShiftStore.LoadLog(), ShiftStore.LoadExtraItems(), ShiftStore.LoadExtraTicks(),
-                period.From, period.To, s.TaxPercent);
+                period.From, period.To, s.TaxPercent, ShiftStore.LoadSideJobs());
 
-            if (data.ShiftCount == 0)
+            if (data.IsEmpty)
             {
                 await DisplayAlert(L.T("Немає даних"), L.T("За цей період змін немає."), "OK");
                 return;
@@ -236,39 +219,37 @@ public partial class StatsPage : ContentPage
 
     private void RenderChart(List<(DateTime Day, decimal Total)> days, DateTime today)
     {
-        ChartGrid.Children.Clear();
-        var max = days.Max(d => d.Total);
+        if (ChartGrid.Children.Count == 0) CreateChart();
 
+        var max = days.Max(d => d.Total);
         for (var i = 0; i < days.Count; i++)
         {
             var (day, total) = days[i];
-            var height = max > 0 ? Math.Max(2, (double)(total / max) * ChartBarMaxHeight) : 2;
+            var (totalLabel, bar, dayLabel) = _bars[i];
 
-            var column = new VerticalStackLayout { Spacing = 4, VerticalOptions = LayoutOptions.End };
-            column.Add(new Label
-            {
-                Text = total > 0 ? total.ToString("0") : "",
-                FontSize = 12,
-                TextColor = ThemeManager.Get("TextSecondary"),
-                HorizontalTextAlignment = TextAlignment.Center
-            });
-            column.Add(new BoxView
-            {
-                HeightRequest = height,
-                CornerRadius = 4,
-                Color = ThemeManager.Get(total > 0 ? "Accent" : "Surface"),
-                HorizontalOptions = LayoutOptions.Fill
-            });
-            column.Add(new Label
-            {
-                Text = L.DayName(day.DayOfWeek),
-                FontSize = 12,
-                FontAttributes = day == today ? FontAttributes.Bold : FontAttributes.None,
-                TextColor = ThemeManager.Get(day == today ? "TextPrimary" : "TextMuted"),
-                HorizontalTextAlignment = TextAlignment.Center
-            });
+            totalLabel.Text = total > 0 ? total.ToString("0") : "";
+            totalLabel.TextColor = ThemeManager.Get("TextSecondary");
 
-            ChartGrid.Add(column, i, 0);
+            bar.HeightRequest = max > 0 ? Math.Max(2, (double)(total / max) * ChartBarMaxHeight) : 2;
+            bar.Color = ThemeManager.Get(total > 0 ? "Accent" : "Surface");
+
+            dayLabel.Text = L.DayName(day.DayOfWeek);
+            dayLabel.FontAttributes = day == today ? FontAttributes.Bold : FontAttributes.None;
+            dayLabel.TextColor = ThemeManager.Get(day == today ? "TextPrimary" : "TextMuted");
+        }
+    }
+
+    /// <summary>Стовпчики створюються один раз; далі міняються лише висота, підпис і колір.</summary>
+    private void CreateChart()
+    {
+        for (var i = 0; i < _bars.Length; i++)
+        {
+            var total = new Label { FontSize = 12, HorizontalTextAlignment = TextAlignment.Center };
+            var bar = new BoxView { CornerRadius = 4, HorizontalOptions = LayoutOptions.Fill };
+            var day = new Label { FontSize = 12, HorizontalTextAlignment = TextAlignment.Center };
+            _bars[i] = (total, bar, day);
+
+            ChartGrid.Add(new VerticalStackLayout { Spacing = 4, VerticalOptions = LayoutOptions.End, Children = { total, bar, day } }, i, 0);
         }
     }
 }

@@ -48,7 +48,14 @@ public static class SideJobs
         return null;
     }
 
-    public static bool IsValid(SideJob j) => Validate(j.Title, j.Hours, j.RatePerHour) is null;
+    /// <summary>Сума для підказки під час введення; null, поки поля неповні або за межами дозволеного.</summary>
+    public static decimal? Preview(string? hoursText, string? rateText)
+        => TryParseHours(hoursText, out var h) && Input.TryDecimal(rateText, out var r)
+           && h is > 0 and <= MaxHours && r is >= 0 and <= Limits.MaxRate
+            ? Math.Round(h * r, 2, MidpointRounding.AwayFromZero)
+            : null;
+
+    public static bool IsValid(SideJob? j) => j is not null && Validate(j.Title, j.Hours, j.RatePerHour) is null;
 
     public static SideJobMonth ForMonth(IEnumerable<SideJob> jobs, int year, int month)
     {

@@ -56,14 +56,14 @@ public class EarningsCalculatorTests
             new ExtraTick(Guid.NewGuid(), item.Id, Start.AddHours(-1), +5),       // outside
         };
 
-        Assert.Equal(60m, EarningsCalculator.TicksTotal(new[] { item }, ticks, Start, Start.AddHours(2)));
+        Assert.Equal(60m, new TicksIndex(new[] { item }, ticks).Total(Start, Start.AddHours(2)));
     }
 
     [Fact]
     public void Ticks_of_an_unknown_item_count_as_zero()
     {
         var ticks = new[] { new ExtraTick(Guid.NewGuid(), Guid.NewGuid(), Start, +3) };
-        Assert.Equal(0m, EarningsCalculator.TicksTotal(Array.Empty<ExtraItem>(), ticks, Start, Start.AddHours(1)));
+        Assert.Equal(0m, new TicksIndex(Array.Empty<ExtraItem>(), ticks).Total(Start, Start.AddHours(1)));
     }
 
     [Fact]

@@ -5,7 +5,7 @@ using ZarobitokApp.Services;
 namespace ZarobitokApp.Platforms.Android;
 
 /// <summary>
-/// Виставляє два одноразові сповіщення: "зміну завершено" (на момент кінця плану)
+/// Виставляє два одноразові будильники: кінець зміни (на момент, коли вийде план)
 /// і щоденне нагадування. Будильники неточні (SetAndAllowWhileIdle) — для точних
 /// треба окремий дозвіл, а хвилинна похибка тут не важлива. Нагадування
 /// перевиставляється щоразу після спрацювання, а не через повторюваний будильник.
@@ -23,11 +23,14 @@ public static class NotificationScheduler
         var s = ShiftStore.Load();
 
         var end = Pending(context, AppActionReceiver.ActionShiftEnd, EndRequest);
-        if (s.IsRunning && s.NotifyShiftEnd && s.PlannedHours > 0)
+        if (s.IsRunning && s.PlannedHours > 0)
         {
             var delay = EarningsCalculator.PlannedEnd(s) - DateTime.UtcNow + TimeSpan.FromSeconds(2);
             if (delay < TimeSpan.FromSeconds(1)) delay = TimeSpan.FromSeconds(1);
-            Schedule(am, delay, end);
+
+            // Будити телефон є сенс лише заради сповіщення. Без нього зміна завершиться, щойно він
+            // прокинеться сам, — і все одно моментом кінця плану (див. CheckAutoStop).
+            Schedule(am, delay, end, wakeUp: s.NotifyShiftEnd);
         }
         else
         {
@@ -38,7 +41,7 @@ public static class NotificationScheduler
         if (s.ReminderEnabled)
         {
             var now = DateTime.Now;
-            Schedule(am, ShiftEditing.NextReminder(now, s.ReminderMinutes) - now, reminder);
+            Schedule(am, ShiftEditing.NextReminder(now, s.ReminderMinutes) - now, reminder, wakeUp: true);
         }
         else
         {
@@ -46,11 +49,12 @@ public static class NotificationScheduler
         }
     }
 
-    private static void Schedule(AlarmManager am, TimeSpan delay, PendingIntent pending)
-        => am.SetAndAllowWhileIdle(
-            AlarmType.RtcWakeup,
-            DateTimeOffset.UtcNow.Add(delay).ToUnixTimeMilliseconds(),
-            pending);
+    private static void Schedule(AlarmManager am, TimeSpan delay, PendingIntent pending, bool wakeUp)
+    {
+        var at = DateTimeOffset.UtcNow.Add(delay).ToUnixTimeMilliseconds();
+        if (wakeUp) am.SetAndAllowWhileIdle(AlarmType.RtcWakeup, at, pending);
+        else am.Set(AlarmType.Rtc, at, pending);
+    }
 
     private static PendingIntent Pending(Context context, string action, int requestCode)
     {

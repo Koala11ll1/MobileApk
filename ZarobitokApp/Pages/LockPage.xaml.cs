@@ -29,9 +29,7 @@ public partial class LockPage : ContentPage
     private IDispatcherTimer? _timer;
     private bool _bioTried;
     private bool _finished;
-
-    /// <summary>Замок уже на екрані — повторно його не показуємо.</summary>
-    public static bool IsShowing { get; private set; }
+    private bool _checking;            // PIN саме перевіряється — натискання ігноруємо
 
     private int MaxLength => _mode == LockMode.Create ? PinLock.MaxLength : AppLock.Current.PinLength;
 
@@ -107,7 +105,7 @@ public partial class LockPage : ContentPage
             }
             else if (key == "del")
             {
-                button.Clicked += (_, _) => { if (_pin.Length > 0) { _pin = _pin[..^1]; UpdateDots(); } };
+                button.Clicked += (_, _) => { if (_pin.Length > 0 && !_checking) { _pin = _pin[..^1]; UpdateDots(); } };
             }
             else
             {
@@ -139,7 +137,6 @@ public partial class LockPage : ContentPage
         UiTiming.RunLater(TimeSpan.FromMilliseconds(120), ZarobitokApp.Platforms.Android.SystemBars.Apply);
 #endif
 
-        IsShowing = true;
         StartLockoutTimerIfNeeded();
 
         if (_mode == LockMode.Unlock && !_bioTried && _bioButton is { IsVisible: true })
@@ -158,7 +155,7 @@ public partial class LockPage : ContentPage
     // Фізична кнопка "назад" не повинна обходити замок.
     protected override bool OnBackButtonPressed()
     {
-        if (_mode != LockMode.Unlock) _ = FinishAsync(false);
+        if (_mode != LockMode.Unlock && !_checking) _ = FinishAsync(false);
         return true;
     }
 
@@ -187,7 +184,7 @@ public partial class LockPage : ContentPage
 
     private async Task OnDigitAsync(string digit)
     {
-        if (_finished || AppLock.Current.LockedFor(DateTime.UtcNow) > TimeSpan.Zero) return;
+        if (_finished || _checking || AppLock.Current.LockedFor(DateTime.UtcNow) > TimeSpan.Zero) return;
         if (_pin.Length >= MaxLength) return;
 
         MessageLabel.Text = string.Empty;
@@ -206,6 +203,9 @@ public partial class LockPage : ContentPage
 
     private async Task SubmitAsync()
     {
+        if (_checking) return;
+        var pin = _pin;
+
         if (_mode == LockMode.Create)
         {
             if (!PinLock.IsValidFormat(_pin))
@@ -231,12 +231,12 @@ public partial class LockPage : ContentPage
                 return;
             }
 
-            AppLock.Current.SetPin(_pin);
+            await OffUiAsync(() => { AppLock.Current.SetPin(pin); return true; });
             await FinishAsync(true);
             return;
         }
 
-        var result = AppLock.Current.TryVerify(_pin, DateTime.UtcNow);
+        var result = await OffUiAsync(() => AppLock.Current.TryVerify(pin, DateTime.UtcNow));
         _pin = string.Empty;
         UpdateDots();
 
@@ -248,6 +248,14 @@ public partial class LockPage : ContentPage
 
         MessageLabel.Text = L.T("Невірний PIN");
         StartLockoutTimerIfNeeded();
+    }
+
+    /// <summary>Хеш PIN навмисно повільний (PBKDF2), тож рахуємо його поза UI-потоком: екран не завмирає на останній цифрі.</summary>
+    private async Task<T> OffUiAsync<T>(Func<T> work)
+    {
+        _checking = true;
+        try { return await Task.Run(work); }
+        finally { _checking = false; }
     }
 
     private async Task TryBiometricAsync()
@@ -262,7 +270,6 @@ public partial class LockPage : ContentPage
     {
         if (_finished) return;
         _finished = true;
-        IsShowing = false;
         _timer?.Stop();
         ThemeManager.Changed -= ApplyColors;
 

@@ -118,6 +118,9 @@ public sealed class AppLockState
 
     public void MarkBackgrounded(DateTime nowUtc) => _backgroundedAtUtc ??= nowUtc;
 
+    /// <summary>Забути про згортання: активність перезапустили ми самі (зміна мови), користувач нікуди не йшов.</summary>
+    public void ForgetBackgrounded() => _backgroundedAtUtc = null;
+
     /// <summary>
     /// Викликається, коли апка повертається на передній план. Якщо вона пробула в фоні довше
     /// за "затримку блокування" — скидає стан і каже, що треба показати замок.

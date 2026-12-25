@@ -1,52 +1,49 @@
 using ZarobitokApp.Localization;
+using ZarobitokApp.Models;
 using ZarobitokApp.Services;
 
 namespace ZarobitokApp.Pages;
 
-public sealed class ExtraItemRow
-{
-    public required Guid Id { get; init; }
-    public required string Label { get; init; }
-    public required decimal Price { get; init; }
-    public required string PriceText { get; init; }
-    public required int Count { get; init; }
-    public required bool CanIncrement { get; init; }
-    public required bool CanDecrement { get; init; }
-}
-
-public partial class ExtrasPage : ContentPage
+public partial class ExtrasPage : TabPage
 {
     private IDispatcherTimer? _timer;
-    private readonly int _generation = AppTabs.Generation;
-
-    public ExtrasPage()
-    {
-        InitializeComponent();
-    }
-
     private int _shownVersion = -1;
+    private DateTime _shownDay;
+
+    protected override void Build() => InitializeComponent();
+
+    public override void Prefill() { if (IsStale()) Refresh(); }
+
+    /// <summary>Зміна могла завершитись сама, а «+1» — прийти з віджета. Після власних дій версія вже показана.</summary>
+    protected override void OnDataChanged() { if (IsStale()) Refresh(); }
+
+    private bool IsStale() => _shownVersion != ShiftManager.Version || _shownDay != DateTime.Today;
 
     protected override void OnAppearing()
     {
         base.OnAppearing();
 
-        // Поки нічого не змінилось і зміна не йде (лічильники стоять на 0) — перемальовувати нема чого.
-        if (_shownVersion == ShiftManager.Version && _timer is null) return;
-        UiTiming.RunLater(UiTiming.AfterSwipe, Refresh);
+        if (IsStale()) UiTiming.RunLater(UiTiming.AfterSwipe, () => { if (IsOnScreen && IsStale()) Refresh(); });
+        else SyncTicking(ShiftStore.Load().IsRunning);
     }
 
     protected override void OnDisappearing()
     {
-        _timer?.Stop();
-        _timer = null;
+        SyncTicking(false);
         base.OnDisappearing();
     }
 
+    protected override void OnStopped() => SyncTicking(false);   // згорнуту апку про кінець зміни сповістить будильник
+
+    protected override void OnResumed()
+    {
+        if (IsStale()) Refresh();
+        else SyncTicking(ShiftStore.Load().IsRunning);
+    }
+
     /// <summary>
-    /// Поки зміна не активна, тут нічого не тікає (лічильники завжди 0),
-    /// тож фоновий таймер тільки б марно ганяв JSON і перебудову списку —
-    /// саме це заважало плавному свайпу між вкладками. Вмикаємо його лише
-    /// на час активної зміни, щоб зловити її можливий автостоп по плану.
+    /// Лічильники міняються лише від дій, тож перемальовувати їх за таймером нема чого. Таймер потрібен
+    /// тільки під час зміни й лише для одного: помітити, що план вийшов і зміна завершилась сама.
     /// </summary>
     private void SyncTicking(bool running)
     {
@@ -58,8 +55,8 @@ public partial class ExtrasPage : ContentPage
             _timer.Interval = TimeSpan.FromSeconds(3);
             _timer.Tick += (_, _) =>
             {
-                if (_generation != AppTabs.Generation) { _timer?.Stop(); _timer = null; return; }
-                Refresh();
+                if (IsRetired) SyncTicking(false);
+                else ShiftManager.CheckAutoStop();   // завершила — прийде Changed, і екран оновиться
             };
             _timer.Start();
         }
@@ -73,41 +70,21 @@ public partial class ExtrasPage : ContentPage
     private void Refresh()
     {
         _shownVersion = ShiftManager.Version;
-        UpdateSideJobsButton();
-        var s = ShiftStore.Load();
-        var items = ShiftStore.LoadExtraItems();
-        var ticks = ShiftStore.LoadExtraTicks();
+        _shownDay = DateTime.Today;
 
+        var s = ShiftStore.Load();
+        UpdateSideJobsButton(s);
         NoShiftLabel.IsVisible = !s.IsRunning;
 
-        var canEdit = s.IsRunning;
-        var from = canEdit ? s.StartedAtUtc!.Value : DateTime.MinValue;
         var now = DateTime.UtcNow;
+        var counts = s.IsRunning ? ShiftStore.Extras.Counts(s.StartedAtUtc!.Value, now) : new Dictionary<Guid, int>();
+        var active = ShiftStore.LoadExtraItems().Where(i => !i.Archived).ToList();
+        ExtraRow.Show(ItemsView, active, counts, s.Currency, canEdit: s.IsRunning);
 
-        ItemsView.ItemsSource = items.Where(i => !i.Archived).Select(item =>
-        {
-            var count = canEdit
-                ? Math.Max(0, ticks
-                    .Where(t => t.ItemId == item.Id && t.AtUtc >= from && t.AtUtc <= now)
-                    .Sum(t => t.Delta))
-                : 0;
-
-            return new ExtraItemRow
-            {
-                Id = item.Id,
-                Label = item.Label,
-                Price = item.UnitPrice,
-                PriceText = $"{item.UnitPrice:0.##} {s.Currency}/{L.T("шт")}",
-                Count = count,
-                CanIncrement = canEdit,
-                CanDecrement = canEdit && count > 0
-            };
-        }).ToList();
-
-        var total = canEdit ? EarningsCalculator.TicksTotal(items, ticks, from, now) : 0m;
+        var total = s.IsRunning ? ShiftStore.Extras.Total(s.StartedAtUtc!.Value, now) : 0m;
         ShiftExtrasTotalLabel.Text = EarningsCalculator.Format(total, s.Currency);
 
-        SyncTicking(canEdit);
+        SyncTicking(s.IsRunning && IsOnScreen && !IsInBackground);
     }
 
     private async void OnAddClicked(object? sender, EventArgs e)
@@ -115,7 +92,7 @@ public partial class ExtrasPage : ContentPage
         var label = LabelEntry.Text?.Trim();
         if (string.IsNullOrWhiteSpace(label)) return;
 
-        if (!Input.TryDecimal(PriceEntry.Text, out var price) || price <= 0) return;
+        if (!Input.TryDecimal(PriceEntry.Text, out var price) || price is <= 0 or > Limits.MaxPrice) return;
 
         var existing = ShiftStore.LoadExtraItems()
             .FirstOrDefault(i => string.Equals(i.Label, label, StringComparison.OrdinalIgnoreCase));
@@ -140,7 +117,7 @@ public partial class ExtrasPage : ContentPage
 
     private async void OnMenuClicked(object? sender, EventArgs e)
     {
-        if (sender is not Button { CommandParameter: ExtraItemRow row }) return;
+        if (sender is not Button { CommandParameter: ExtraRow row }) return;
 
         var changePrice = L.T("Змінити ціну");
         var rename = L.T("Перейменувати");
@@ -155,7 +132,7 @@ public partial class ExtrasPage : ContentPage
                 var text = await DisplayPromptAsync(
                     row.Label, L.T("Нова ціна за одиницю. Минулі підрахунки не зміняться."),
                     L.T("Зберегти"), L.T("Скасувати"), keyboard: Keyboard.Numeric, initialValue: row.Price.ToString("0.##"));
-                if (!Input.TryDecimal(text, out var price) || price <= 0) return;
+                if (!Input.TryDecimal(text, out var price) || price is <= 0 or > Limits.MaxPrice) return;
                 ShiftManager.UpdateExtraItem(row.Id, row.Label, price);
                 break;
             }
@@ -193,23 +170,22 @@ public partial class ExtrasPage : ContentPage
 
     private void OnPlusClicked(object? sender, EventArgs e)
     {
-        if (sender is not Button { CommandParameter: ExtraItemRow row }) return;
+        if (sender is not Button { CommandParameter: ExtraRow row }) return;
         ShiftManager.Tick(row.Id, +1);
         Refresh();
     }
 
     private void OnMinusClicked(object? sender, EventArgs e)
     {
-        if (sender is not Button { CommandParameter: ExtraItemRow row } || row.Count <= 0) return;
+        if (sender is not Button { CommandParameter: ExtraRow row } || row.Count <= 0) return;
         ShiftManager.Tick(row.Id, -1);
         Refresh();
     }
 
     // ---- Підробіток ----
 
-    private void UpdateSideJobsButton()
+    private void UpdateSideJobsButton(ShiftState s)
     {
-        var s = ShiftStore.Load();
         var today = DateTime.Today;
         var month = SideJobs.ForMonth(ShiftStore.LoadSideJobs(), today.Year, today.Month);
         SideJobsButton.Text = month.Count > 0

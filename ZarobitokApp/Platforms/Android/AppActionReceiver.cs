@@ -18,7 +18,6 @@ public class AppActionReceiver : BroadcastReceiver
     public const string ActionExtraPlus = "com.zarobitok.action.EXTRA_PLUS";
     public const string ExtraItemId = "item";
 
-    private const int EndNotificationId = 9101;
     private const int ReminderNotificationId = 9102;
 
     public override void OnReceive(Context? context, Intent? intent)
@@ -31,18 +30,13 @@ public class AppActionReceiver : BroadcastReceiver
         switch (intent.Action)
         {
             case ActionShiftEnd:
-                // Автостоп завершує зміну рівно в момент кінця плану (див. CheckAutoStop).
-                if (ShiftManager.CheckAutoStop())
-                {
-                    var s = ShiftStore.Load();
-                    var today = EarningsCalculator.EarnedToday(
-                        s, ShiftStore.LoadLog(), ShiftStore.LoadExtraItems(), ShiftStore.LoadExtraTicks(), DateTime.UtcNow);
-                    NotificationHelper.Show(context, EndNotificationId, L.T("Зміну завершено"),
-                        L.F("Сьогодні зароблено {0}", EarningsCalculator.Format(today, s.Currency)));
-                }
+                // Автостоп завершує зміну рівно в момент кінця плану й сам показує сповіщення (див. CheckAutoStop).
+                ShiftManager.CheckAutoStop();
                 break;
 
             case ActionReminder:
+                // Учорашня зміна могла вичерпати план, а перевірити це ще не було кому.
+                ShiftManager.CheckAutoStop();
                 var st = ShiftStore.Load();
                 if (st.ReminderEnabled && !st.IsRunning)
                     NotificationHelper.Show(context, ReminderNotificationId, L.T("Час почати зміну"),

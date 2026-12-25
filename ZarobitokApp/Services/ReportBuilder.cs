@@ -23,7 +23,8 @@ public sealed record ReportData(
     DateTime From, DateTime To,
     IReadOnlyList<ReportDay> Days,
     IReadOnlyList<ReportExtra> Extras,
-    decimal TaxPercent)
+    decimal TaxPercent,
+    IReadOnlyList<SideJob> SideWork)
 {
     public int ShiftCount => Days.Sum(d => d.Shifts.Count);
     public int WorkDays => Days.Count;
@@ -32,6 +33,10 @@ public sealed record ReportData(
     public decimal ExtrasPay => Days.Sum(d => d.Extras);
     public decimal Total => TimePay + ExtrasPay;
     public decimal Net => StatsCalculator.Net(Total, TaxPercent);
+
+    /// <summary>Підробіток — окрема робота: у Total, податок і середнє за годину не входить.</summary>
+    public decimal SidePay => SideWork.Sum(j => j.Earned);
+    public bool IsEmpty => ShiftCount == 0 && SideWork.Count == 0;
     public decimal PerHour => Worked.TotalHours > 0 ? Total / (decimal)Worked.TotalHours : 0m;
 }
 
@@ -42,15 +47,15 @@ public static class ReportBuilder
     /// <param name="toDate">Останній день періоду (місцева дата, включно).</param>
     public static ReportData Build(
         IEnumerable<ShiftLogEntry> log, IEnumerable<ExtraItem> items, IEnumerable<ExtraTick> ticks,
-        DateTime fromDate, DateTime toDate, decimal taxPercent)
+        DateTime fromDate, DateTime toDate, decimal taxPercent,
+        IEnumerable<SideJob>? sideJobs = null)
     {
         var from = fromDate.Date;
         var to = toDate.Date;
 
         var itemList = items.ToList();
-        var tickList = ticks.OrderBy(t => t.AtUtc).ToList();
+        var index = new TicksIndex(itemList, ticks);
         var names = itemList.ToDictionary(i => i.Id, i => i.Label);
-        var prices = itemList.ToDictionary(i => i.Id, i => i.UnitPrice);
 
         var extrasByType = new Dictionary<Guid, (int Count, decimal Amount)>();
 
@@ -62,9 +67,9 @@ public static class ReportBuilder
             .Select(g => new ReportDay(g.Key, g.Select(e =>
             {
                 var extras = 0m;
-                foreach (var t in tickList.Where(t => t.AtUtc >= e.StartedAtUtc && t.AtUtc <= e.EndedAtUtc))
+                foreach (var t in index.Between(e.StartedAtUtc, e.EndedAtUtc))
                 {
-                    var value = EarningsCalculator.TickValue(t, prices);
+                    var value = index.Value(t);
                     extras += value;
 
                     var (count, amount) = extrasByType.GetValueOrDefault(t.ItemId);
@@ -82,7 +87,12 @@ public static class ReportBuilder
             .OrderByDescending(x => x.Amount)
             .ToList();
 
-        return new ReportData(from, to, days, extraRows, taxPercent);
+        var sideWork = (sideJobs ?? Array.Empty<SideJob>())
+            .Where(j => j.Date.Date >= from && j.Date.Date <= to)
+            .OrderBy(j => j.Date)
+            .ToList();
+
+        return new ReportData(from, to, days, extraRows, taxPercent, sideWork);
     }
 }
 

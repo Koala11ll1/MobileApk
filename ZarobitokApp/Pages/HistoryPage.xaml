@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="utf-8" ?>
-<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+<pages:TabPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
              xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
              xmlns:loc="clr-namespace:ZarobitokApp.Localization"
+             xmlns:pages="clr-namespace:ZarobitokApp.Pages"
              x:Class="ZarobitokApp.Pages.HistoryPage"
-             Title="{loc:T &quot;Журнал&quot;}"
              BackgroundColor="{DynamicResource Bg}">
 
     <Grid RowDefinitions="Auto,*">
@@ -52,7 +52,7 @@
                 </CollectionView.EmptyView>
 
                 <CollectionView.GroupHeaderTemplate>
-                    <DataTemplate>
+                    <DataTemplate x:DataType="pages:DayGroup">
                         <Grid Padding="4,16,4,6" ColumnDefinitions="*,Auto">
                             <Label Text="{Binding DayText}"
                                    TextColor="{DynamicResource TextSecondary}"
@@ -68,7 +68,7 @@
                 </CollectionView.GroupHeaderTemplate>
 
                 <CollectionView.ItemTemplate>
-                    <DataTemplate>
+                    <DataTemplate x:DataType="pages:ShiftRow">
                         <Grid Padding="0,10" ColumnDefinitions="*,Auto,Auto" ColumnSpacing="10">
                             <Grid.GestureRecognizers>
                                 <TapGestureRecognizer Tapped="OnRowTapped" CommandParameter="{Binding .}" />
@@ -168,7 +168,7 @@
                                           VerticalItemSpacing="4" />
                     </CollectionView.ItemsLayout>
                     <CollectionView.ItemTemplate>
-                        <DataTemplate>
+                        <DataTemplate x:DataType="pages:CalendarDayCell">
                             <Border BackgroundColor="{Binding BackgroundColor}"
                                     StrokeThickness="0"
                                     HeightRequest="48"
@@ -194,4 +194,4 @@
 
         </Grid>
     </Grid>
-</ContentPage>
+</pages:TabPage>

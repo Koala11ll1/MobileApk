@@ -94,4 +94,87 @@ public class SideJobTests
         var jobs = new List<SideJob> { Job(3, 1, 1000, 150) };
         Assert.Null(DataExport.FromBackupJson(DataExport.ToBackupJson(new ShiftState(), new(), new(), new(), jobs)));
     }
+
+    [Theory]
+    [InlineData("2026-12-01T00:00:00+14:00")]
+    [InlineData("2026-12-01T00:00:00-11:00")]
+    [InlineData("2026-12-01T00:00:00")]
+    [InlineData("2026-12-01")]
+    public void Day_stays_the_same_in_any_time_zone(string stored)
+    {
+        var json = $$"""{"Id":"{{Guid.NewGuid()}}","Date":"{{stored}}","Title":"Ремонт","Hours":4,"RatePerHour":100}""";
+        var job = System.Text.Json.JsonSerializer.Deserialize<SideJob>(json)!;
+
+        Assert.Equal(new DateTime(2026, 12, 1), job.Date);
+        Assert.Contains("\"Date\":\"2026-12-01\"", System.Text.Json.JsonSerializer.Serialize(job));
+    }
+
+    [Theory]
+    [InlineData("2:30", "100", 250)]
+    [InlineData("4", "0", 0)]
+    public void Preview_shows_the_sum(string hours, string rate, int expected)
+        => Assert.Equal(expected, SideJobs.Preview(hours, rate));
+
+    [Theory]
+    [InlineData("99999999999999999999", "99999999999999999999")]   // добуток не влазить у decimal
+    [InlineData("4", "99999999999999999999")]
+    [InlineData("0", "100")]
+    [InlineData("", "100")]
+    [InlineData("4", null)]
+    public void Preview_is_empty_for_impossible_input(string? hours, string? rate)
+        => Assert.Null(SideJobs.Preview(hours, rate));
+
+    [Fact]
+    public void Csv_lists_side_jobs_in_their_own_table()
+    {
+        var csv = DataExport.ToCsv(Array.Empty<ShiftLogEntry>(), Array.Empty<ExtraItem>(), Array.Empty<ExtraTick>(), "₴",
+            new[] { Job(3, 2, 2.5m, 200, "Ремонт; \"дах\"") });
+
+        Assert.Contains("Дата;Підробіток;Годин;Ставка (₴/год);Разом", csv);
+        Assert.Contains("2026-03-02;Ремонт, 'дах';2.50;200;500.00", csv);
+    }
+
+    [Fact]
+    public void Months_with_only_side_jobs_can_be_picked()
+    {
+        var months = StatsCalculator.MonthsWithData(
+            Array.Empty<ShiftLogEntry>(), new DateTime(2026, 5, 10), new[] { Job(3, 2, 4, 100), Job(3, 9, 4, 100) });
+
+        Assert.Equal(new[] { new DateTime(2026, 5, 1), new DateTime(2026, 3, 1) }, months);
+    }
+
+    private static BackupData Backup(List<ShiftLogEntry>? log = null, List<ExtraItem>? items = null, List<ExtraTick>? ticks = null)
+        => new(DataExport.CurrentVersion, new ShiftState(), log ?? new(), items ?? new(), ticks ?? new());
+
+    private static BackupData? RoundTrip(BackupData b)
+        => DataExport.FromBackupJson(System.Text.Json.JsonSerializer.Serialize(b));
+
+    [Fact]
+    public void Backup_with_records_that_would_break_the_app_is_rejected()
+    {
+        var item = new ExtraItem(Guid.NewGuid(), "x", 10m);
+        var t = new DateTime(2026, 3, 1, 9, 0, 0, DateTimeKind.Utc);
+
+        Assert.NotNull(RoundTrip(Backup(
+            new() { new(t, t.AddHours(8), 100m, 800m) }, new() { item }, new() { new(Guid.NewGuid(), item.Id, t, 1) })));
+
+        Assert.Null(RoundTrip(Backup(items: new() { item, item })));
+        Assert.Null(RoundTrip(Backup(items: new() { null! })));
+        Assert.Null(RoundTrip(Backup(items: new() { item with { UnitPrice = decimal.MaxValue } })));
+        Assert.Null(RoundTrip(Backup(ticks: new() { null! })));
+        Assert.Null(RoundTrip(Backup(ticks: new() { new(Guid.NewGuid(), item.Id, t, 1, decimal.MaxValue) })));
+        Assert.Null(RoundTrip(Backup(log: new() { null! })));
+        Assert.Null(RoundTrip(Backup(log: new() { new(t, t.AddHours(-1), 100m, 0m) })));
+        Assert.Null(RoundTrip(Backup() with { SideJobs = new() { null! } }));
+    }
+
+    [Fact]
+    public void Backup_file_names_are_unique_within_a_day_and_sort_by_time()
+    {
+        var morning = DataExport.BackupFileName(new DateTime(2026, 12, 22, 9, 5, 7));
+        var evening = DataExport.BackupFileName(new DateTime(2026, 12, 22, 21, 5, 7));
+
+        Assert.Equal("zarobitok-backup-2026-12-22-090507.json", morning);
+        Assert.True(string.CompareOrdinal(morning, evening) < 0);
+    }
 }

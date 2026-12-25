@@ -2,12 +2,28 @@ using ZarobitokApp.Localization;
 using Android.App;
 using Android.Content;
 using Android.OS;
+using ZarobitokApp.Services;
 
 namespace ZarobitokApp.Platforms.Android;
 
 public static class NotificationHelper
 {
     private const string ChannelId = "zarobitok_events";
+    private const int EndNotificationId = 9101;
+
+    /// <summary>«Зміну завершено» із сумою за день, якому належить зміна (вона могла закінчитись ще вчора).</summary>
+    public static void ShowShiftEnd(Context context, DateTime endedAtUtc)
+    {
+        var s = ShiftStore.Load();
+        L.Use(s.Language);   // процес міг стартувати з нуля (будильник, ребут)
+
+        var day = endedAtUtc.ToLocalTime().Date;
+        var amount = EarningsCalculator.Format(
+            StatsCalculator.ForDay(ShiftStore.LoadLog(), ShiftStore.Extras, day).Earned, s.Currency);
+
+        Show(context, EndNotificationId, L.T("Зміну завершено"),
+            day == DateTime.Today ? L.F("Сьогодні зароблено {0}", amount) : L.F("За {0:dd.MM} зароблено {1}", day, amount));
+    }
 
     public static void Show(Context context, int id, string title, string text)
     {

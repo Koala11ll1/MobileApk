@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="utf-8" ?>
-<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+<pages:TabPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
              xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
              xmlns:loc="clr-namespace:ZarobitokApp.Localization"
+             xmlns:pages="clr-namespace:ZarobitokApp.Pages"
              x:Class="ZarobitokApp.Pages.ExtrasPage"
-             Title="{loc:T &quot;Додатково&quot;}"
              BackgroundColor="{DynamicResource Bg}">
 
     <Grid RowDefinitions="Auto,*">
@@ -78,7 +78,7 @@
                 </CollectionView.EmptyView>
 
                 <CollectionView.ItemTemplate>
-                    <DataTemplate>
+                    <DataTemplate x:DataType="pages:ExtraRow">
                         <Grid Padding="0,10" ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
                             <VerticalStackLayout Spacing="2">
                                 <Label Text="{Binding Label}" TextColor="{DynamicResource TextPrimary}" FontSize="15" />
@@ -136,4 +136,4 @@
 
         </Grid>
     </Grid>
-</ContentPage>
+</pages:TabPage>

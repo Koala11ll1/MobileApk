@@ -20,12 +20,16 @@ public static class DataExport
 {
     public const int CurrentVersion = 1;
 
-    private static readonly JsonSerializerOptions Json = new() { WriteIndented = true };
+    /// <summary>Ім'я з часом: кілька копій за день не плутаються й сортуються за датою.</summary>
+    public static string BackupFileName(DateTime local)
+        => $"zarobitok-backup-{local.ToString("yyyy-MM-dd-HHmmss", CultureInfo.InvariantCulture)}.json";
 
     public static string ToBackupJson(
         ShiftState state, List<ShiftLogEntry> log, List<ExtraItem> items, List<ExtraTick> ticks,
         List<SideJob>? sideJobs = null)
-        => JsonSerializer.Serialize(new BackupData(CurrentVersion, state, log, items, ticks, sideJobs ?? new List<SideJob>()), Json);
+        => JsonSerializer.Serialize(
+            new BackupData(CurrentVersion, state, log, items, ticks, sideJobs ?? new List<SideJob>()),
+            BackupJson.Default.BackupData);
 
     /// <summary>
     /// Розбирає й перевіряє резервну копію. Повертає null, якщо файл не наш,
@@ -35,7 +39,7 @@ public static class DataExport
     {
         try
         {
-            var data = JsonSerializer.Deserialize<BackupData>(json, Json);
+            var data = JsonSerializer.Deserialize(json, BackupJson.Default.BackupData);
             if (data is null || data.Version != CurrentVersion
                 || data.State is null || data.Log is null || data.Items is null || data.Ticks is null)
                 return null;
@@ -46,7 +50,20 @@ public static class DataExport
                 || s.UnpaidBreakMinutes is < 0 or > Limits.MaxBreakMinutes
                 || s.NightStartHour is < 0 or > 23
                 || s.NightEndHour is < 0 or > 23
-                || s.ReminderMinutes is < 0 or >= 24 * 60)
+                || s.ReminderMinutes is < 0 or >= 24 * 60
+                || s.WeekendRate is < 0 or > Limits.MaxRate
+                || s.NightRate is < 0 or > Limits.MaxRate
+                || s.TaxPercent is < 0 or > 100
+                || s.MonthlyGoal is < 0 or > Limits.MaxRate * 100
+                || s.Currency is null)
+                return null;
+
+            // Дублі типів і порожні чи безглузді записи поламали б підрахунки вже після відновлення.
+            if (!data.Log.All(IsValid)
+                || !data.Items.All(i => i is { Label: not null, UnitPrice: >= 0 and <= Limits.MaxPrice })
+                || data.Items.DistinctBy(i => i.Id).Count() != data.Items.Count
+                || !data.Ticks.All(t => t is { Delta: >= -Limits.MaxTickDelta and <= Limits.MaxTickDelta }
+                                        && t.UnitPrice is null or (>= 0 and <= Limits.MaxPrice)))
                 return null;
 
             if (data.SideJobs is { } jobs && !jobs.All(SideJobs.IsValid))
@@ -60,16 +77,26 @@ public static class DataExport
         }
     }
 
+    private static bool IsValid(ShiftLogEntry? e)
+        => e is not null
+           && e.EndedAtUtc >= e.StartedAtUtc
+           && e.RatePerHour is >= 0 and <= Limits.MaxRate
+           && e.Earned is >= 0 and <= Limits.MaxEarned
+           && (e.Rules is not { } r
+               || (r.WeekendRate is null or (>= 0 and <= Limits.MaxRate)
+                   && r.NightRate is null or (>= 0 and <= Limits.MaxRate)
+                   && r.NightStartHour is >= 0 and <= 23
+                   && r.NightEndHour is >= 0 and <= 23));
+
     /// <summary>
     /// CSV для Excel/Sheets: роздільник ';' (так він відкривається в українській
-    /// локалі), числа з крапкою, дати у місцевому часі.
+    /// локалі), числа з крапкою, дати у місцевому часі. Підробіток — окремою таблицею під змінами.
     /// </summary>
     public static string ToCsv(
         IEnumerable<ShiftLogEntry> log, IEnumerable<ExtraItem> items, IEnumerable<ExtraTick> ticks,
-        string currency)
+        string currency, IEnumerable<SideJob>? sideJobs = null)
     {
-        var itemList = items.ToList();
-        var tickList = ticks.ToList();
+        var index = new TicksIndex(items, ticks);
         var inv = CultureInfo.InvariantCulture;
 
         var sb = new StringBuilder();
@@ -79,7 +106,7 @@ public static class DataExport
         {
             var start = e.StartedAtUtc.ToLocalTime();
             var end = e.EndedAtUtc.ToLocalTime();
-            var extras = EarningsCalculator.TicksTotal(itemList, tickList, e.StartedAtUtc, e.EndedAtUtc);
+            var extras = index.Total(e.StartedAtUtc, e.EndedAtUtc);
 
             sb.AppendLine(string.Join(';',
                 end.ToString("yyyy-MM-dd", inv),
@@ -92,17 +119,33 @@ public static class DataExport
                 (e.Earned + extras).ToString("0.00", inv)));
         }
 
+        var jobs = (sideJobs ?? Array.Empty<SideJob>()).OrderBy(j => j.Date).ToList();
+        if (jobs.Count == 0) return sb.ToString();
+
+        sb.AppendLine();
+        sb.AppendLine(L.F("Дата;Підробіток;Годин;Ставка ({0}/год);Разом", Clean(currency)));
+        foreach (var j in jobs)
+            sb.AppendLine(string.Join(';',
+                j.Date.ToString("yyyy-MM-dd", inv),
+                Clean(j.Title),
+                j.Hours.ToString("0.00", inv),
+                j.RatePerHour.ToString("0.##", inv),
+                j.Earned.ToString("0.00", inv)));
+
         return sb.ToString();
     }
 
-    // Валюта — довільний текст користувача; ';' чи перенос зламали б колонки.
-    private static string Clean(string s) => s.Replace(';', ',').Replace('\n', ' ').Replace('\r', ' ');
+    // Валюта й назва — довільний текст користувача; ';', лапки чи перенос зламали б колонки.
+    private static string Clean(string s) => s.Replace(';', ',').Replace('"', '\'').Replace('\n', ' ').Replace('\r', ' ');
 }
 
 /// <summary>Допустимі межі налаштувань — одні й ті самі для екрана й для відновлення з копії.</summary>
 public static class Limits
 {
     public const decimal MaxRate = 1_000_000m;
+    public const decimal MaxPrice = 1_000_000_000m;
+    public const decimal MaxEarned = 1_000_000_000_000m;
+    public const int MaxTickDelta = 1_000_000;
     public const double MaxPlannedHours = 48;
     public const int MaxBreakMinutes = 24 * 60;
 }

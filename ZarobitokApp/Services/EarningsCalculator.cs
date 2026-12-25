@@ -49,46 +49,29 @@ public static class EarningsCalculator
         => t.Delta * (t.UnitPrice ?? priceById.GetValueOrDefault(t.ItemId, 0m));
 
     /// <summary>
-    /// Сума тіків допзаробітку в проміжку [fromUtc, toUtc]. Ціна береться зі знімка
-    /// в самому тіку, тож зміна ціни типу не переписує минуле.
+    /// За якою ціною зняти одиницю («−1»): за тією, за якою додали останню ще не зняту в цьому проміжку.
+    /// Поточна ціна типу — лише коли знімати нема чого.
     /// </summary>
-    public static decimal TicksTotal(
-        IEnumerable<ExtraItem> items, IEnumerable<ExtraTick> ticks, DateTime fromUtc, DateTime toUtc)
+    public static decimal PriceForRemoval(
+        IEnumerable<ExtraTick> ticks, Guid itemId, DateTime fromUtc, DateTime toUtc, decimal currentPrice)
     {
-        var priceById = items.ToDictionary(i => i.Id, i => i.UnitPrice);
-        return ticks
-            .Where(t => t.AtUtc >= fromUtc && t.AtUtc <= toUtc)
-            .Sum(t => TickValue(t, priceById));
-    }
+        var own = ticks.Where(t => t.ItemId == itemId && t.AtUtc >= fromUtc && t.AtUtc <= toUtc).ToList();
+        var left = own.GroupBy(t => t.UnitPrice ?? currentPrice).ToDictionary(g => g.Key, g => g.Sum(t => t.Delta));
 
-    /// <summary>Скільки набігло за поточну зміну разом із допзаробітками.</summary>
-    public static decimal EarnedThisShiftWithExtras(
-        ShiftState s, IEnumerable<ExtraItem> items, IEnumerable<ExtraTick> ticks, DateTime nowUtc)
-    {
-        if (s.StartedAtUtc is null) return 0m;
-        return EarnedThisShift(s, nowUtc) + TicksTotal(items, ticks, s.StartedAtUtc.Value, nowUtc);
+        // Сховище тримає новіші тіки першими, а сортування стабільне — за однакового часу виграє новіший.
+        foreach (var t in own.Where(t => t.Delta > 0).OrderByDescending(t => t.AtUtc))
+            if (left[t.UnitPrice ?? currentPrice] > 0) return t.UnitPrice ?? currentPrice;
+
+        return currentPrice;
     }
 
     /// <summary>
-    /// Загальна сума за сьогодні: завершені сьогодні зміни (час-заробіток +
-    /// їхні тіки, порахувані по діапазону кожної зміни) + поточна.
-    /// Рахується з журналу, а не з окремого лічильника — інакше та сама
-    /// сума жила б у двох місцях і розходилась на зміні через північ.
+    /// Скільки набігло за поточну зміну разом із допзаробітками. Сума за сьогодні — це воно ж плюс
+    /// завершені сьогодні зміни (StatsCalculator.ForDay): рахується з журналу, а не з окремого лічильника,
+    /// інакше та сама сума жила б у двох місцях і розходилась на зміні через північ.
     /// </summary>
-    public static decimal EarnedToday(
-        ShiftState s,
-        IEnumerable<ShiftLogEntry> log,
-        IEnumerable<ExtraItem> items,
-        IEnumerable<ExtraTick> ticks,
-        DateTime nowUtc)
-    {
-        var today = DateTime.Today;
-        var earlier = log
-            .Where(e => e.EndedAtUtc.ToLocalTime().Date == today)
-            .Sum(e => e.Earned + TicksTotal(items, ticks, e.StartedAtUtc, e.EndedAtUtc));
-
-        return earlier + EarnedThisShiftWithExtras(s, items, ticks, nowUtc);
-    }
+    public static decimal EarnedThisShiftWithExtras(ShiftState s, TicksIndex extras, DateTime nowUtc)
+        => s.StartedAtUtc is { } start ? EarnedThisShift(s, nowUtc) + extras.Total(start, nowUtc) : 0m;
 
     /// <summary>Скільки капає за секунду зараз (з урахуванням розкладу ставок).</summary>
     public static decimal PerSecond(ShiftState s, DateTime nowUtc) => RateSchedule.RateAt(s, nowUtc) / 3600m;

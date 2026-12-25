@@ -1,3 +1,5 @@
+using System.Globalization;
+using System.Text.Json;
 using System.Text.Json.Serialization;
 
 namespace ZarobitokApp.Models;
@@ -81,20 +83,32 @@ public sealed class ShiftState
 
     [JsonIgnore]
     public bool HasRateSchedule => WeekendRate.HasValue || NightRate.HasValue;
+
+    /// <summary>Незалежна копія (усі поля — прості значення).</summary>
+    public ShiftState Clone() => (ShiftState)MemberwiseClone();
 }
 
 /// <summary>
 /// Запис у журналі завершених змін. BreakMinutes — перерва, яку було віднято
-/// (null у старих записів; тоді її можна вивести з Earned).
+/// (null у старих записів; тоді її можна вивести з Earned). Rules — розклад ставок на момент зміни,
+/// щоб правка заднім числом не рахувала її за сьогоднішніми ставками (null у старих записів).
 /// </summary>
 public sealed record ShiftLogEntry(
     DateTime StartedAtUtc,
     DateTime EndedAtUtc,
     decimal RatePerHour,
     decimal Earned,
-    int? BreakMinutes = null)
+    int? BreakMinutes = null,
+    RateRules? Rules = null)
 {
+    [JsonIgnore]   // виводиться з двох інших полів — у сховищі це була зайва п'ята частина журналу
     public TimeSpan Duration => EndedAtUtc - StartedAtUtc;
+}
+
+/// <summary>Знімок розкладу ставок (вихідна й нічна), за яким пораховано зміну.</summary>
+public sealed record RateRules(decimal? WeekendRate, decimal? NightRate, int NightStartHour, int NightEndHour)
+{
+    public static RateRules Of(ShiftState s) => new(s.WeekendRate, s.NightRate, s.NightStartHour, s.NightEndHour);
 }
 
 /// <summary>
@@ -134,11 +148,33 @@ public sealed record ExtraTick(
 /// </summary>
 public sealed record SideJob(
     Guid Id,
-    DateTime Date,
+    [property: JsonConverter(typeof(CalendarDayConverter))] DateTime Date,
     string Title,
     decimal Hours,
     decimal RatePerHour)
 {
     [JsonIgnore]
     public decimal Earned => Math.Round(Hours * RatePerHour, 2, MidpointRounding.AwayFromZero);
+}
+
+/// <summary>
+/// Календарний день без часу й поясу: "2026-12-01". Старі записи мають вигляд "2026-12-01T00:00:00+02:00";
+/// беремо з них саме написану дату, інакше в іншому часовому поясі вона з'їхала б на сусідній день.
+/// </summary>
+public sealed class CalendarDayConverter : JsonConverter<DateTime>
+{
+    private const string Format = "yyyy-MM-dd";
+
+    public override DateTime Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+    {
+        var text = reader.TokenType == JsonTokenType.String ? reader.GetString() : null;
+        if (text is { Length: >= 10 } && DateTime.TryParseExact(
+                text[..10], Format, CultureInfo.InvariantCulture, DateTimeStyles.None, out var day))
+            return day;
+
+        throw new JsonException("Expected a calendar day.");
+    }
+
+    public override void Write(Utf8JsonWriter writer, DateTime value, JsonSerializerOptions options)
+        => writer.WriteStringValue(value.ToString(Format, CultureInfo.InvariantCulture));
 }

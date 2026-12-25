@@ -13,6 +13,7 @@ public partial class App : Application
         var settings = ShiftStore.Load();
         L.Use(settings.Language);
         ThemeManager.Apply(settings.Theme);
+        ShiftManager.SettleTicks();
 
         // Режим "як у системи": тема телефона змінилась, поки апка відкрита.
         RequestedThemeChanged += (_, _) => ThemeManager.Refresh();
@@ -20,6 +21,11 @@ public partial class App : Application
 
     protected override Window CreateWindow(IActivationState? activationState)
     {
+        // Нове вікно в живому процесі (вийшли «Назад», система прибрала активність) не отримує Resumed,
+        // тож час у фоні перевіряємо й тут. Виняток — наш власний перезапуск після зміни мови.
+        if (AppTabs.OpenSettingsOnLaunch) AppLock.Current.ForgetBackgrounded();
+        else AppLock.Current.ShouldRelock(DateTime.UtcNow);
+
         var tabs = new AppTabs();
 
         // Із замком застосунок створюється, але лишається невидимим, поки не введено правильний PIN;
@@ -52,7 +58,9 @@ public partial class App : Application
     /// <summary>Повернулись у апку після довгої паузи — поверх неї виринає екран PIN.</summary>
     private static void LockIfNeeded(Window window)
     {
-        if (!AppLock.Current.ShouldRelock(DateTime.UtcNow) || LockPage.IsShowing) return;
+        // Поки екран входу вже відкритий, IsUnlocked = false і ShouldRelock мовчить. Екрани зміни чи
+        // підтвердження PIN входом не є — поверх них замок потрібен так само.
+        if (!AppLock.Current.ShouldRelock(DateTime.UtcNow)) return;
 
         MainThread.BeginInvokeOnMainThread(async () =>
         {

@@ -82,7 +82,7 @@ internal static class En
         ["Зароблено сьогодні"] = "Earned today",
         ["Заробіток за місяць: {0}"] = "Earned this month: {0}",
         ["Зберегти"] = "Save",
-        ["Зберегти резервну копію"] = "Save a backup",
+        ["Надіслати резервну копію"] = "Send backup",
         ["Змін / робочих днів"] = "Shifts / working days",
         ["Змін за день"] = "Shifts that day",
         ["Зміна"] = "Shift",
@@ -260,5 +260,13 @@ internal static class En
         ["Цей місяць"] = "This month",
         ["Цей рік"] = "This year",
         ["Час"] = "Time",
+        ["Разом з підробітком"] = "Total with side job",
+        ["Назва"] = "Name",
+        ["За {0:dd.MM} зароблено {1}"] = "Earned on {0:dd.MM}: {1}",
+        ["Дата;Підробіток;Годин;Ставка ({0}/год);Разом"] = "Date;Side job;Hours;Rate ({0}/h);Total",
+        ["Зберегти копію на телефон"] = "Save backup to phone",
+        ["Копію збережено"] = "Backup saved",
+        ["Файл {0} лежить у папці «Завантаження» (Download)."] = "The file {0} is in the Downloads folder.",
+        ["Не вдалося зберегти копію"] = "Couldn't save the backup",
     };
 }

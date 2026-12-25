@@ -41,7 +41,12 @@ public class MainActivity : MauiAppCompatActivity
         }
 
         base.OnCreate(savedInstanceState);
-        HandleShortcut(Intent);
+
+        // Коли систему просять відновити задачу (після вбивства процесу або з «недавніх»), вона віддає той
+        // самий intent, з якого задача почалась. Стару дію ярлика вдруге не виконуємо.
+        var replayed = savedInstanceState is not null
+            || Intent?.Flags.HasFlag(ActivityFlags.LaunchedFromHistory) == true;
+        if (!replayed) HandleShortcut(Intent);
     }
 
     // У діалозі — коротко: час і перші рядки стеку; повний текст іде у звіті.
@@ -70,12 +75,13 @@ public class MainActivity : MauiAppCompatActivity
     /// Ярлики на іконці: довге натискання → «Почати зміну» / «Завершити».
     /// Дію скидаємо після виконання, щоб відновлення активності її не повторило.
     /// </summary>
-    private static void HandleShortcut(Intent? intent)
+    private void HandleShortcut(Intent? intent)
     {
         switch (intent?.Action)
         {
             case ActionStartShift:
-                ShiftManager.StartShift();
+                if (ShiftManager.StartShift() is { } error)
+                    global::Android.Widget.Toast.MakeText(this, error, global::Android.Widget.ToastLength.Long)?.Show();
                 break;
             case ActionStopShift:
                 ShiftManager.StopShift();

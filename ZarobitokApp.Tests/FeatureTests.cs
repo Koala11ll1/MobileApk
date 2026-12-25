@@ -72,7 +72,7 @@ public class ExtrasSnapshotTests
             new ExtraTick(Guid.NewGuid(), item.Id, T, +2, UnitPrice: 60m),   // старий знімок
             new ExtraTick(Guid.NewGuid(), item.Id, T, +1, UnitPrice: 100m),  // новий
         };
-        Assert.Equal(220m, EarningsCalculator.TicksTotal(new[] { item }, ticks, T, T));
+        Assert.Equal(220m, new TicksIndex(new[] { item }, ticks).Total(T, T));
     }
 
     [Fact]
@@ -80,14 +80,14 @@ public class ExtrasSnapshotTests
     {
         var item = new ExtraItem(Guid.NewGuid(), "Red Bull", 60m);
         var ticks = new[] { new ExtraTick(Guid.NewGuid(), item.Id, T, +3) };
-        Assert.Equal(180m, EarningsCalculator.TicksTotal(new[] { item }, ticks, T, T));
+        Assert.Equal(180m, new TicksIndex(new[] { item }, ticks).Total(T, T));
     }
 
     [Fact]
     public void Snapshot_survives_even_if_the_item_is_missing_from_the_catalog()
     {
         var ticks = new[] { new ExtraTick(Guid.NewGuid(), Guid.NewGuid(), T, +2, UnitPrice: 50m) };
-        Assert.Equal(100m, EarningsCalculator.TicksTotal(Array.Empty<ExtraItem>(), ticks, T, T));
+        Assert.Equal(100m, new TicksIndex(Array.Empty<ExtraItem>(), ticks).Total(T, T));
     }
 
     [Fact]
@@ -111,6 +111,8 @@ public class ExtrasSnapshotTests
 
 public class StatsTests
 {
+    private static readonly TicksIndex NoExtras = new(Array.Empty<ExtraItem>(), Array.Empty<ExtraTick>());
+
     // Місцевий час, щоб тест не залежав від пояса контейнера.
     private static DateTime Local(int day, int hour) => new DateTime(2026, 3, day, hour, 0, 0, DateTimeKind.Local).ToUniversalTime();
 
@@ -121,7 +123,7 @@ public class StatsTests
     public void Month_stats_sum_hours_days_and_averages()
     {
         var log = new[] { Shift(2, 9, 17), Shift(2, 18, 20), Shift(5, 9, 13), new ShiftLogEntry(Local(1, 9).AddMonths(-1), Local(1, 17).AddMonths(-1), 100m, 800m) };
-        var stats = StatsCalculator.ForMonth(log, Array.Empty<ExtraItem>(), Array.Empty<ExtraTick>(), 2026, 3);
+        var stats = StatsCalculator.ForMonth(log, NoExtras, 2026, 3);
 
         Assert.Equal(1400m, stats.Total);
         Assert.Equal(3, stats.Shifts);
@@ -134,7 +136,7 @@ public class StatsTests
     [Fact]
     public void Month_stats_of_an_empty_month_are_zero_not_NaN()
     {
-        var stats = StatsCalculator.ForMonth(Array.Empty<ShiftLogEntry>(), Array.Empty<ExtraItem>(), Array.Empty<ExtraTick>(), 2026, 3);
+        var stats = StatsCalculator.ForMonth(Array.Empty<ShiftLogEntry>(), NoExtras, 2026, 3);
         Assert.Equal(0m, stats.Total);
         Assert.Equal(0m, stats.PerHour);
         Assert.Equal(0m, stats.PerShift);
@@ -146,7 +148,7 @@ public class StatsTests
         var item = new ExtraItem(Guid.NewGuid(), "x", 10m);
         var shift = Shift(2, 9, 17);
         var ticks = new[] { new ExtraTick(Guid.NewGuid(), item.Id, shift.StartedAtUtc.AddHours(1), +5) };
-        Assert.Equal(850m, StatsCalculator.ForMonth(new[] { shift }, new[] { item }, ticks, 2026, 3).Total);
+        Assert.Equal(850m, StatsCalculator.ForMonth(new[] { shift }, new TicksIndex(new[] { item }, ticks), 2026, 3).Total);
     }
 
     [Fact]
@@ -184,9 +186,23 @@ public class StatsTests
     }
 
     [Fact]
+    public void Day_totals_count_shifts_by_the_day_they_ended()
+    {
+        var item = new ExtraItem(Guid.NewGuid(), "x", 10m);
+        var night = new ShiftLogEntry(Local(4, 22), Local(5, 6), 100m, 800m);      // почалась 4-го, закінчилась 5-го
+        var log = new[] { Shift(5, 9, 13), night, Shift(4, 9, 17), Shift(6, 9, 10) };
+        var ticks = new[] { new ExtraTick(Guid.NewGuid(), item.Id, night.StartedAtUtc.AddMinutes(5), +3) };
+
+        var day = StatsCalculator.ForDay(log, new TicksIndex(new[] { item }, ticks), new DateTime(2026, 3, 5));
+
+        Assert.Equal(new DayTotals(800m + 400m + 30m, TimeSpan.FromHours(12), 2), day);
+        Assert.Equal(new DayTotals(0m, TimeSpan.Zero, 0), StatsCalculator.ForDay(log, NoExtras, new DateTime(2026, 3, 7)));
+    }
+
+    [Fact]
     public void LastDays_returns_oldest_first_with_zero_for_empty_days()
     {
-        var days = StatsCalculator.LastDays(new[] { Shift(4, 9, 17) }, Array.Empty<ExtraItem>(), Array.Empty<ExtraTick>(),
+        var days = StatsCalculator.LastDays(new[] { Shift(4, 9, 17) }, NoExtras,
             new DateTime(2026, 3, 5), 3);
 
         Assert.Equal(new DateTime(2026, 3, 3), days[0].Day);
@@ -311,7 +327,7 @@ public class ShiftEditingTests
         var moved = ShiftEditing.MoveTicks(new[] { inside, late, other }, T(9), T(17), T(9), T(14));
 
         Assert.Equal(T(10), moved[0].AtUtc);
-        Assert.Equal(T(14), moved[1].AtUtc);
+        Assert.Equal(T(14).AddTicks(-1), moved[1].AtUtc);   // на мить усередині, не на самій межі
         Assert.Equal(T(20), moved[2].AtUtc);
     }
 
@@ -410,6 +426,27 @@ public class NextReminderTests
 
 public class TicksIndexTests
 {
+    /// <summary>Еталон: повний прохід по всіх тіках — повільно, зате очевидно правильно.</summary>
+    private static decimal Straightforward(List<ExtraItem> items, List<ExtraTick> ticks, DateTime from, DateTime to)
+        => ticks.Where(t => t.AtUtc >= from && t.AtUtc <= to)
+            .Sum(t => t.Delta * (t.UnitPrice ?? items.FirstOrDefault(i => i.Id == t.ItemId)?.UnitPrice ?? 0m));
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Order_of_ticks_in_the_store_does_not_matter(bool newestFirst)
+    {
+        var id = Guid.NewGuid();
+        var t0 = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+        var ticks = Enumerable.Range(0, 10).Select(i => new ExtraTick(Guid.NewGuid(), id, t0.AddHours(i), 1, i)).ToList();
+        if (newestFirst) ticks.Reverse();
+
+        var index = new TicksIndex(Array.Empty<ExtraItem>(), ticks);
+
+        Assert.Equal(2m + 3m + 4m, index.Total(t0.AddHours(2), t0.AddHours(4)));
+        Assert.Equal(new[] { 2m, 3m, 4m }, index.Between(t0.AddHours(2), t0.AddHours(4)).ToArray().Select(t => t.UnitPrice!.Value));
+    }
+
     [Fact]
     public void Index_matches_the_straightforward_calculation_on_random_data()
     {
@@ -434,11 +471,15 @@ public class TicksIndexTests
         {
             var from = t0.AddMinutes(rnd.Next(0, 60 * 24 * 30));
             var to = from.AddMinutes(rnd.Next(0, 60 * 24 * 3));
-            Assert.Equal(EarningsCalculator.TicksTotal(items, ticks, from, to), index.Total(from, to));
+            Assert.Equal(Straightforward(items, ticks, from, to), index.Total(from, to));
+
+            var expected = ticks.Where(t => t.AtUtc >= from && t.AtUtc <= to)
+                .GroupBy(t => t.ItemId).ToDictionary(g => g.Key, g => g.Sum(t => t.Delta));
+            Assert.Equal(expected.OrderBy(kv => kv.Key), index.Counts(from, to).OrderBy(kv => kv.Key));
         }
 
         // межі включені з обох боків
-        Assert.Equal(EarningsCalculator.TicksTotal(items, ticks, t0.AddHours(10), t0.AddHours(10)),
+        Assert.Equal(Straightforward(items, ticks, t0.AddHours(10), t0.AddHours(10)),
                      index.Total(t0.AddHours(10), t0.AddHours(10)));
     }
 

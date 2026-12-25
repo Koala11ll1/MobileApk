@@ -15,6 +15,7 @@ public static class ReportRows
 {
     private static readonly float[] ShiftWeights = { 1.25f, 1.55f, 0.9f, 0.85f, 1.1f, 1.2f, 1.1f };
     private static readonly float[] ExtraWeights = { 3f, 1f, 1.6f };
+    private static readonly float[] SideWeights = { 1.25f, 3f, 0.9f, 1.1f, 1.4f };
     private static readonly float[] SummaryWeights = { 3f, 2f };
 
     public static List<ReportRow> Build(ReportData d, string currency, bool use12Hour)
@@ -41,11 +42,18 @@ public static class ReportRows
         rows.Add(Summary(L.T("Змін / робочих днів"), $"{d.ShiftCount} / {d.WorkDays}"));
         rows.Add(Summary(L.T("Середній заробіток за годину"), d.ShiftCount > 0 ? Money(d.PerHour) : "—"));
 
+        if (d.SideWork.Count > 0)
+        {
+            rows.Add(Summary(L.T("Підробіток"), Money(d.SidePay)));
+            rows.Add(Summary(L.T("Разом з підробітком"), Money(d.Total + d.SidePay)));
+        }
+
         rows.Add(new(RowKind.Spacer, Array.Empty<string>()));
 
         if (d.ShiftCount == 0)
         {
             rows.Add(new(RowKind.Body, new[] { L.T("За цей період змін немає.") }));
+            AddSideWork();
             return rows;
         }
 
@@ -96,7 +104,30 @@ public static class ReportRows
                 rows.Add(new(RowKind.TableRow, new[] { x.Label, x.Count.ToString(), Money(x.Amount) }, ExtraWeights));
         }
 
+        AddSideWork();
         return rows;
+
+        void AddSideWork()
+        {
+            if (d.SideWork.Count == 0) return;
+
+            rows.Add(new(RowKind.Spacer, Array.Empty<string>()));
+            rows.Add(new(RowKind.Heading, new[] { L.T("Підробіток") }));
+            rows.Add(new(RowKind.TableHeader,
+                new[] { L.T("Дата"), L.T("Назва"), L.T("Годин"), L.T("Ставка"), L.T("Сума") }, SideWeights, LeftColumns: 2));
+
+            foreach (var j in d.SideWork)
+                rows.Add(new(RowKind.TableRow, new[]
+                {
+                    Date(j.Date), j.Title, SideJobs.FormatHours(j.Hours),
+                    j.RatePerHour.ToString("0.##", CultureInfo.CurrentCulture), Money(j.Earned)
+                }, SideWeights, LeftColumns: 2));
+
+            rows.Add(new(RowKind.TableTotal, new[]
+            {
+                L.T("Разом"), string.Empty, SideJobs.FormatHours(d.SideWork.Sum(j => j.Hours)), string.Empty, Money(d.SidePay)
+            }, SideWeights, LeftColumns: 2));
+        }
     }
 
     private static ReportRow Summary(string label, string value)

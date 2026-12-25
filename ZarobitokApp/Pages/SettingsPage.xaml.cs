@@ -6,7 +6,7 @@ using ZarobitokApp.Services;
 
 namespace ZarobitokApp.Pages;
 
-public partial class SettingsPage : ContentPage
+public partial class SettingsPage : TabPage
 {
     private bool _loading;
 
@@ -22,16 +22,21 @@ public partial class SettingsPage : ContentPage
     private string _appliedTheme = ThemeManager.Dark;
     private string _appliedLanguage = L.Ukrainian;
 
-    public SettingsPage()
+    protected override void Build()
     {
         InitializeComponent();
         ThemePicker.ItemsSource = new[] { L.T("Темна"), L.T("Світла"), L.T("Як у системи") };
         // Назви мов — рідною мовою, щоб їх можна було знайти, навіть якщо інтерфейс не зрозумілий.
         LanguagePicker.ItemsSource = new[] { "Українська", "English", L.T("Як у системи") };
         GracePicker.ItemsSource = new[] { L.T("Одразу"), L.T("Через 1 хвилину"), L.T("Через 5 хвилин") };
+
+        // До Android 10 запис у «Завантаження» потребує дозволу на все сховище — там лишається «Надіслати».
+        SaveBackupButton.IsVisible = OperatingSystem.IsAndroidVersionAtLeast(29);
     }
 
     private int _shownVersion = -1;
+
+    public override void Prefill() => FillFields();
 
     protected override void OnAppearing()
     {
@@ -272,24 +277,31 @@ public partial class SettingsPage : ContentPage
 
         // Тему застосовуємо лише коли вона справді змінилась — це перемальовує екрани.
         var saved = ShiftStore.Load();
-        var theme = ThemeManager.Normalize(saved.Theme);
-        if (theme != _appliedTheme)
-        {
-            _appliedTheme = theme;
-            ThemeManager.Apply(theme);
-        }
-
-        // Мова: тексти беруться під час створення сторінок, тож перебудовуємо інтерфейс.
-        var language = L.Normalize(saved.Language);
-        if (language != _appliedLanguage)
-        {
-            _appliedLanguage = language;
-            L.Use(language);
-            AppTabs.Rebuild();
-        }
+        ApplyTheme(saved.Theme);
+        ApplyLanguage(saved.Language);
 
         // UpdateSettings підняв версію даних, але поля вже відповідають збереженому.
         _shownVersion = ShiftManager.Version;
+    }
+
+    private void ApplyTheme(string? mode)
+    {
+        var theme = ThemeManager.Normalize(mode);
+        if (theme == _appliedTheme) return;
+
+        _appliedTheme = theme;
+        ThemeManager.Apply(theme);
+    }
+
+    /// <summary>Тексти беруться під час створення сторінок, тож нова мова перебудовує інтерфейс.</summary>
+    private void ApplyLanguage(string? code)
+    {
+        var language = L.Normalize(code);
+        if (language == _appliedLanguage) return;
+
+        _appliedLanguage = language;
+        L.Use(language);
+        AppTabs.Rebuild();
     }
 
     private static void ApplyOptionalRate(string? text, Action<decimal?> set)
@@ -303,16 +315,38 @@ public partial class SettingsPage : ContentPage
     private async void OnExportCsvClicked(object? sender, EventArgs e)
     {
         var s = ShiftStore.Load();
-        var csv = DataExport.ToCsv(ShiftStore.LoadLog(), ShiftStore.LoadExtraItems(), ShiftStore.LoadExtraTicks(), s.Currency);
+        var csv = DataExport.ToCsv(ShiftStore.LoadLog(), ShiftStore.LoadExtraItems(), ShiftStore.LoadExtraTicks(), s.Currency, ShiftStore.LoadSideJobs());
         await ShareTextFileAsync($"zarobitok-{DateTime.Today:yyyy-MM-dd}.csv", csv, L.T("Експорт змін"));
+    }
+
+    private static string BackupJson() => DataExport.ToBackupJson(
+        ShiftStore.Load(), ShiftStore.LoadLog(), ShiftStore.LoadExtraItems(), ShiftStore.LoadExtraTicks(),
+        ShiftStore.LoadSideJobs());
+
+    /// <summary>Копія одразу у «Завантаження», без меню «Поділитися».</summary>
+    private async void OnSaveBackupClicked(object? sender, EventArgs e)
+    {
+#if ANDROID
+        if (!OperatingSystem.IsAndroidVersionAtLeast(29)) return;   // кнопки там немає, див. конструктор
+
+        try
+        {
+            var name = DataExport.BackupFileName(DateTime.Now);
+            ZarobitokApp.Platforms.Android.DownloadsWriter.WriteText(name, "application/json", BackupJson());
+            await DisplayAlert(L.T("Копію збережено"), L.F("Файл {0} лежить у папці «Завантаження» (Download).", name), "OK");
+        }
+        catch (Exception ex)
+        {
+            await DisplayAlert(L.T("Не вдалося зберегти копію"), ex.Message, "OK");
+        }
+#else
+        await Task.CompletedTask;
+#endif
     }
 
     private async void OnBackupClicked(object? sender, EventArgs e)
     {
-        var json = DataExport.ToBackupJson(
-            ShiftStore.Load(), ShiftStore.LoadLog(), ShiftStore.LoadExtraItems(), ShiftStore.LoadExtraTicks(),
-            ShiftStore.LoadSideJobs());
-        await ShareTextFileAsync($"zarobitok-backup-{DateTime.Today:yyyy-MM-dd}.json", json, L.T("Резервна копія"));
+        await ShareTextFileAsync(DataExport.BackupFileName(DateTime.Now), BackupJson(), L.T("Резервна копія"));
     }
 
     private async void OnRestoreClicked(object? sender, EventArgs e)
@@ -339,9 +373,16 @@ public partial class SettingsPage : ContentPage
             L.T("Замінити"), L.T("Скасувати"));
         if (!ok) return;
 
+        var languageBefore = _appliedLanguage;
         ShiftManager.RestoreAll(data);
+        ApplyTheme(data.State.Theme);
         FillFields();   // підтягнути відновлені значення в поля
         await DisplayAlert(L.T("Готово"), L.T("Дані відновлено."), "OK");
+
+        // Наприкінці: зміна мови перезапускає екран і закрила б повідомлення. FillFields уже записав
+        // мову з копії як застосовану, тому порівнюємо з тією, що була до відновлення.
+        _appliedLanguage = languageBefore;
+        ApplyLanguage(data.State.Language);
     }
 
     private async Task ShareTextFileAsync(string fileName, string content, string title)
