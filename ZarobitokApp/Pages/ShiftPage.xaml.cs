@@ -8,7 +8,11 @@ namespace ZarobitokApp.Pages;
 public partial class ShiftPage : TabPage
 {
     private IDispatcherTimer? _timer;
+    private Window? _window;
+    private bool _inBackground;
+
     private bool _loading;
+    private bool _startPicked;   // час початку вибрала людина; інакше пікер просто показує «зараз»
 
     // Завершені сьогодні зміни міняються лише разом із даними (або опівночі), а Refresh() бігає щосекунди:
     // підсумок за них рахуємо один раз на версію даних, щосекунди — тільки поточну зміну.
@@ -28,43 +32,77 @@ public partial class ShiftPage : TabPage
     {
         base.OnAppearing();
 
+        // Повернення у згорнуту апку вкладка сама не бачить: OnAppearing тоді не викликається.
+        _inBackground = false;
+        _window = Window;
+        if (_window is not null)
+        {
+            _window.Stopped += OnStopped;
+            _window.Resumed += OnResumed;
+        }
+
         LoadStartTimeIntoUi();
         Refresh();
     }
 
     protected override void OnDisappearing()
     {
-        SyncTicking(false);
+        if (_window is not null)
+        {
+            _window.Stopped -= OnStopped;
+            _window.Resumed -= OnResumed;
+            _window = null;
+        }
+
+        StopTicking();
         base.OnDisappearing();
     }
 
+    private void OnStopped(object? sender, EventArgs e)
+    {
+        _inBackground = true;
+        StopTicking();
+    }
+
+    private void OnResumed(object? sender, EventArgs e)
+    {
+        _inBackground = false;
+        Refresh();
+    }
+
     /// <summary>
-    /// Секундний тікер потрібен лише поки зміна триває — цифра оновлюється
-    /// щосекунди тільки тоді. Коли зміна не активна, простій екран нічого
-    /// не показує, що б мінялось раз на секунду, тож таймер просто гаситься:
-    /// це прибирає фонову роботу (парсинг, LINQ) саме тоді, коли вона нікому
-    /// не потрібна, а конкурує за UI-потік зі свайпом між вкладками.
+    /// Поки зміна триває, цифра росте щосекунди. На простому екрані міняється лише час, з якого почнеться
+    /// зміна (і підсумок дня опівночі), — для цього досить раз на хвилину. Згорнута апка не тікає зовсім:
+    /// кінець зміни відлічує будильник, а свіжі цифри рахуються при поверненні.
     /// </summary>
     private void SyncTicking(bool running)
     {
-        if (running)
-        {
-            if (_timer is not null) return;
+        if (_inBackground) return;
 
+        var next = TimeSpan.FromSeconds(running ? 1 : 60 - DateTime.Now.Second);
+        if (_timer is null)
+        {
             _timer = Dispatcher.CreateTimer();
-            _timer.Interval = TimeSpan.FromSeconds(1);
             _timer.Tick += (_, _) =>
             {
-                if (IsRetired) SyncTicking(false);
+                if (IsRetired) StopTicking();
                 else Refresh();
             };
-            _timer.Start();
         }
-        else
+        else if (running && _timer.Interval == next)
         {
-            _timer?.Stop();
-            _timer = null;
+            return;   // уже тікає щосекунди
         }
+
+        _timer.Stop();
+        _timer.Interval = next;
+        _timer.Start();
+    }
+
+    private void StopTicking()
+    {
+        _timer?.Stop();
+        _timer = null;
     }
 
     private void Refresh()
@@ -130,6 +168,8 @@ public partial class ShiftPage : TabPage
         }
         else
         {
+            if (!_startPicked) LoadStartTimeIntoUi();
+
             ElapsedLabel.Text = L.T("Зміна не активна");
             ShiftProgress.Progress = 0;
 
@@ -147,7 +187,9 @@ public partial class ShiftPage : TabPage
     {
         string? error = null;
         if (ShiftStore.Load().IsRunning) ShiftManager.StopShift();
-        else error = ShiftManager.StartShiftAt(ToUtcStart(StartTimePicker.Time));
+        else error = _startPicked
+            ? ShiftManager.StartShiftAt(ToUtcStart(StartTimePicker.Time))
+            : ShiftManager.StartShift();
 
         LoadStartTimeIntoUi();
         Refresh();
@@ -160,7 +202,11 @@ public partial class ShiftPage : TabPage
         if (_loading || e.PropertyName != TimePicker.TimeProperty.PropertyName) return;
 
         // Поки зміна не запущена, пікер — просто заготовка на майбутній старт.
-        if (!ShiftStore.Load().IsRunning) return;
+        if (!ShiftStore.Load().IsRunning)
+        {
+            _startPicked = true;
+            return;
+        }
 
         var error = ShiftManager.SetShiftStart(ToUtcStart(StartTimePicker.Time));
         if (error is not null) LoadStartTimeIntoUi();   // повернути в пікер справжній початок
@@ -183,6 +229,7 @@ public partial class ShiftPage : TabPage
     private void LoadStartTimeIntoUi()
     {
         _loading = true;
+        _startPicked = false;
         var s = ShiftStore.Load();
         StartTimePicker.Format = s.Use12Hour ? "h:mm tt" : "HH:mm";
 
