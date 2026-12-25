@@ -10,6 +10,12 @@ DAY = '121512002026.00'                     # 15.12.2026 12:00 — фіксов�
 def clock(hhmm, day='1215'): sh(f'date {day}{hhmm.replace(":", "")}2026.00'); sh('am broadcast -a android.intent.action.TIME_SET >/dev/null')
 
 
+def slide(part, h=2340):
+    """Прокрутити на частку висоти повільно, без інерції."""
+    a, b = (int(h * .82), int(h * (.82 + part))) if part < 0 else (int(h * .2), int(h * (.2 + part)))
+    sh(f'input swipe 30 {a} 30 {b} 1800'); time.sleep(.6)
+
+
 def seed_fixed():
     r = random.Random(7); K = dt.timezone(dt.timedelta(hours=2))
     t = lambda mo, d, h, m=0: dt.datetime(2026, mo, d, h, m, tzinfo=K)
@@ -42,19 +48,21 @@ class Run:
     def __init__(self, label):
         import uiautomator2 as u2
         self.d = u2.connect(); self.d.settings['wait_timeout'] = 12; self.label = label; self.dir = f'{OUT}/{label}'
-        os.makedirs(self.dir, exist_ok=True); self.n = 0; self.fail = []
+        os.makedirs(self.dir, exist_ok=True); self.n = 0; self.fail = []; self.lost = 0
 
     def snap(self, name, shot=True):
         """Дерево екрана: клас, текст, опис, стан, межі. Плюс знімок для попіксельного порівняння."""
         time.sleep(1.2); self.n += 1; import xml.etree.ElementTree as ET
         rows = []
         for n in ET.fromstring(self.d.dump_hierarchy()).iter('node'):
-            if n.get('package') == 'com.android.systemui': continue
+            if n.get('package') not in (PKG, 't.host', 'com.google.android.documentsui', 'com.android.documentsui', 'com.android.permissioncontroller', 'com.google.android.permissioncontroller'): continue
             tx, ds = n.get('text') or '', n.get('content-desc') or ''
             flags = ''.join(f for f, k in (('E', 'enabled'), ('C', 'checked'), ('S', 'selected'), ('K', 'clickable'), ('F', 'focused')) if n.get(k) == 'true')
             if tx or ds or 'K' in flags: rows.append(f"{n.get('class').rsplit('.', 1)[-1]}|{tx}|{ds}|{flags}|{n.get('bounds')}")
         base = f'{self.dir}/{self.n:02d}_{name}'
+        rows.sort(key=lambda l: ([int(x) for x in re.findall(r'-?\d+', l.rsplit('|', 1)[1])][1::-1], l))      # вікна в дереві йдуть у довільному порядку
         open(base + '.txt', 'w').write('\n'.join(rows))
+        if name.startswith('FAIL'): print('\n'.join('        ' + x[:170] for x in rows[:60]), flush=True)
         if shot:
             try: self.d.screenshot(base + '.png')
             except Exception as e: print('no screenshot', name, e)
@@ -70,8 +78,24 @@ class Run:
 
     def has(self, text, t=8): return self.d(textContains=text).wait(timeout=t)
 
-    def fill(self, i, value):
-        e = self.d(className='android.widget.EditText', instance=i); e.wait(timeout=8); e.click(); time.sleep(.6); e.set_text(value); time.sleep(.5)
+    def fill(self, now, value):
+        """Поле, у якому зараз now (або така підказка), — вписати value."""
+        e = self.d(className='android.widget.EditText', text=now, packageName=PKG); e.wait(timeout=8); e.click(); time.sleep(.6)
+        self.d(focused=True, className='android.widget.EditText', packageName=PKG).set_text(value); time.sleep(.5)
+
+    def bump(self, sign, row=0, times=1):
+        """«+»/«−» у рядку: тиснемо, доки число не зміниться. Загублені дотики рахуємо."""
+        for _ in range(times):
+            def num():
+                ys = self.d(text=sign, packageName=PKG)[row].info['bounds']; y = (ys['top'] + ys['bottom']) / 2
+                for e in self.d(className='android.widget.TextView', textMatches=r'\d+', packageName=PKG):
+                    b = e.info['bounds']
+                    if b['top'] <= y <= b['bottom'] and b['right'] - b['left'] < 120: return int(e.get_text())
+            was = num()
+            for k in range(4):
+                self.d(text=sign, packageName=PKG)[row].click(); time.sleep(1.1)
+                if num() != was: break
+                self.lost += 1; print('  дотик загубився:', sign, was, flush=True)
 
     def prompt(self, value, ok):
         e = self.d(className='android.widget.EditText', packageName=PKG); time.sleep(.8); e.set_text(value); self.tap(ok)
@@ -102,7 +126,7 @@ def norm_store(s):
     return json.dumps(out, ensure_ascii=False, indent=1, sort_keys=True)
 
 
-def scenario(label, apk, over=None):
+def scenario(label, apk, over=None, record=False):
     adb('root'); time.sleep(2); adb('wait-for-device')
     sh('settings put global auto_time 0'); sh('settings put global auto_time_zone 0'); sh('cmd alarm set-timezone Europe/Kyiv'); sh('settings put system screen_off_timeout 1800000')
     sh('rm -f /sdcard/Download/zarobitok*')
@@ -115,13 +139,13 @@ def scenario(label, apk, over=None):
 
     def tabs():
         launch(); R.has('Зміна не активна', 20); R.snap('shift_idle'); tab('Додатково'); R.snap('extras_idle'); tab('Журнал'); time.sleep(2); R.snap('history')
-        tab('Статистика'); time.sleep(2); R.snap('stats'); d.swipe_ext('up', .8); R.snap('stats2'); tab('Параметри'); R.snap('set1')
-        for i in range(2, 6): d.swipe_ext('up', .7); R.snap(f'set{i}')
+        tab('Статистика'); time.sleep(2); R.snap('stats'); slide(-.6); R.snap('stats2'); tab('Параметри'); R.snap('set1')
+        for i in range(2, 6): slide(-.55); R.snap(f'set{i}')
     R.step('усі вкладки', tabs)
 
     def day():
         tab('Журнал'); R.tap('', textContains='09:00 — 18:00'); R.has('Закрити'); R.snap('day_single')
-        d.swipe_ext('up', .6); time.sleep(1); R.tap('+'); R.tap('+'); R.snap('day_plus'); R.tap('−'); R.snap('day_minus')
+        slide(-.4); time.sleep(1); R.bump('+', times=2); R.snap('day_plus'); R.bump('−'); R.snap('day_minus')
         R.tap('Закрити', scroll=True); R.snap('history_after_day')
         R.tap('', textContains='09:00 — 17:00'); R.has('Закрити'); R.snap('day_two_shifts'); d.press('back'); time.sleep(1.5)
     R.step('деталі дня, +/−', day)
@@ -141,35 +165,35 @@ def scenario(label, apk, over=None):
     R.step('додати / відмова / видалити', add)
 
     def stats():
-        tab('Статистика'); d.swipe_ext('down', .8); R.tap('‹'); R.snap('stats_nov'); R.tap('', textContains='▾'); R.snap('stats_pick'); R.tap('', textContains='Жовтень'); R.snap('stats_oct')
+        tab('Статистика'); (slide(.7), slide(.7)); R.tap('‹'); R.snap('stats_nov'); R.tap('', textContains='▾'); R.snap('stats_pick'); R.tap('', textContains='Жовтень'); R.snap('stats_oct')
         R.tap('Звіт за період (PDF)', scroll=True); R.tap('Минулий місяць'); time.sleep(5); d.press('back'); time.sleep(1.5)
         if d.app_current()['package'] != PKG: d.press('back'); time.sleep(1)
         for p in sh(f'ls /data/data/{PKG}/cache/*.pdf').split(): adb('pull', p, f'{R.dir}/')
     R.step('статистика, PDF', stats)
 
     def shift():
-        clock('13:00'); tab('Зміна'); d.swipe_ext('down', .8); R.tap('Почати зміну'); R.has('Завершити зміну'); time.sleep(1); clock('14:00'); time.sleep(2); R.note('alarms_running', alarms()); R.snap('shift_running', False)
-        tab('Додатково'); R.snap('extras_running'); R.tap('+'); R.tap('+'); R.tap('+', i=1); R.snap('extras_plus'); R.tap('−'); R.snap('extras_minus')
-        R.tap('⋯'); R.snap('extras_menu'); R.tap('Змінити ціну'); R.prompt('35', 'Зберегти'); R.snap('extras_price'); R.tap('+'); R.tap('−'); R.tap('−'); R.snap('extras_price_minus')
-        R.fill(0, 'Кава'); R.fill(1, '40,5'); d.press('back'); time.sleep(1); R.tap('Додати тип'); time.sleep(1); R.snap('extras_new')
+        clock('13:00'); tab('Зміна'); (slide(.7), slide(.7)); R.tap('Почати зміну'); R.has('Завершити зміну'); time.sleep(1); clock('14:00'); time.sleep(2); R.note('alarms_running', alarms()); R.snap('shift_running', False)
+        tab('Додатково'); R.snap('extras_running'); R.bump('+', times=2); R.bump('+', row=1); R.snap('extras_plus'); R.bump('−'); R.snap('extras_minus')
+        R.tap('⋯'); R.snap('extras_menu'); R.tap('Змінити ціну'); R.prompt('35', 'Зберегти'); R.snap('extras_price'); R.bump('+'); R.bump('−', times=2); R.snap('extras_price_minus')
+        R.fill('Наприклад: продав ред бул', 'Кава'); R.fill('Ціна за одиницю', '40,5'); d.press('back'); time.sleep(1); R.tap('Додати тип'); time.sleep(1); R.snap('extras_new')
         R.tap('⋯', i=0); R.tap('Перейменувати'); R.prompt('Кава велика', 'Зберегти'); R.snap('extras_renamed'); R.tap('⋯'); R.tap('Прибрати зі списку'); R.tap('Прибрати'); R.snap('extras_removed')
         tab('Зміна'); clock('14:30'); time.sleep(1.5); R.tap('Завершити зміну'); time.sleep(1); R.snap('shift_stopped'); tab('Журнал'); time.sleep(2); R.snap('history_after_shift')
     R.step('жива зміна й допзаробіток', shift)
 
     def side():
-        tab('Додатково'); R.tap('', textStartsWith='＋ Підробіток'); R.snap('side'); R.fill(1, '2:30'); R.fill(2, '200'); d.press('back'); time.sleep(1); R.snap('side_preview'); R.tap('Додати підробіток', scroll=True); time.sleep(1)
-        d.swipe_ext('up', .6); R.snap('side_added'); R.tap('', description='Видалити'); R.tap('Видалити'); R.snap('side_deleted'); R.tap('Закрити'); R.snap('extras_side')
+        tab('Додатково'); R.tap('', textStartsWith='＋ Підробіток'); R.snap('side'); R.fill('4 або 2:30', '2:30'); R.fill('300', '200'); d.press('back'); time.sleep(1); R.snap('side_preview'); R.tap('Додати підробіток', scroll=True); time.sleep(1)
+        slide(-.4); R.snap('side_added'); R.tap('', description='Видалити'); R.tap('Видалити'); R.snap('side_deleted'); R.tap('Закрити'); R.snap('extras_side')
     R.step('підробіток', side)
 
     def setts():
-        tab('Параметри'); d(scrollable=True).scroll.toBeginning(); time.sleep(1); R.fill(0, '130.5'); R.fill(1, 'грн'); R.fill(0, '130.5'); d.press('back'); time.sleep(1); R.note('state1', norm_store(get_store())); R.snap('set_rate', False)
+        tab('Параметри'); d(scrollable=True).scroll.toBeginning(); time.sleep(1); R.fill('120', '130.5'); R.fill('₴', 'грн'); R.fill('130.5', '130.5'); d.press('back'); time.sleep(1); R.note('state1', norm_store(get_store())); R.snap('set_rate', False)
         d(scrollable=True).scroll.to(text='Щоденне нагадування почати зміну'); time.sleep(1); R.snap('set_mid'); sw = d(className='android.widget.Switch'); sw[0].click(); time.sleep(1.5)
         if d.app_current()['package'] != PKG or d(textContains='Allow').exists: d(textMatches='(?i)allow').click(); time.sleep(1)
         R.note('state2', norm_store(get_store())); tab('Зміна'); R.snap('shift_new_currency')
     R.step('налаштування', setts)
 
     def autostop():
-        clock('15:00'); d.swipe_ext('down', .8); R.tap('Почати зміну'); R.has('Завершити зміну'); d.press('home'); time.sleep(1.5); clock('23:01'); time.sleep(75)
+        clock('15:00'); (slide(.7), slide(.7)); R.tap('Почати зміну'); R.has('Завершити зміну'); d.press('home'); time.sleep(1.5); clock('23:01'); time.sleep(75)
         R.note('autostop_store', norm_store(get_store())); R.note('autostop_notification', notifications()); launch(); R.snap('after_autostop'); R.note('alarms_idle', alarms())
     R.step('автозавершення у фоні + сповіщення', autostop)
 
@@ -189,7 +213,7 @@ def scenario(label, apk, over=None):
         R.snap('pin_create', False); k('1234'); R.tap('Далі'); k('1234'); R.tap('Далі'); time.sleep(2); R.snap('pin_on', False)
         d.press('home'); time.sleep(2); clock('23:30'); launch(); R.snap('pin_lock', False); k('9999'); time.sleep(1); R.snap('pin_wrong', False); k('1234'); time.sleep(2); R.snap('pin_ok', False)
         d(scrollable=True).scroll.to(text='Змінити PIN'); R.tap('Змінити PIN'); d.press('home'); time.sleep(2); clock('23:40'); launch(); R.snap('pin_over_change', False); k('1234'); time.sleep(2); R.snap('pin_verify_below', False); R.tap('Скасувати')
-        stop(); launch(); R.snap('pin_cold', False); k('1234'); time.sleep(3); R.snap('pin_cold_ok', False)
+        if not record: stop(); launch(); R.snap('pin_cold', False); k('1234'); time.sleep(3); R.snap('pin_cold_ok', False)
         tab('Параметри'); d(scrollable=True).scroll.to(text='PIN-код при вході'); time.sleep(1); b = d(text='PIN-код при вході').info['bounds']
         sw = min((s for s in d(className='android.widget.Switch')), key=lambda s: abs((s.info['bounds']['top'] + s.info['bounds']['bottom']) / 2 - (b['top'] + b['bottom']) / 2)); sw.click(); time.sleep(2); k('1234'); time.sleep(2); R.snap('pin_off')
     R.step('PIN', pin)
@@ -211,19 +235,30 @@ def scenario(label, apk, over=None):
 
     def widget():
         adb('install', '-r', os.path.dirname(os.path.abspath(__file__)) + '/host/out/host.apk'); sh('appwidget grantbind --package t.host --user 0')
-        sh('am start -n t.host/.HostActivity'); time.sleep(4); R.snap('widget_idle'); launch(); tab('Зміна'); d.swipe_ext('down', .8); R.tap('Почати зміну'); time.sleep(1)
+        sh('am start -n t.host/.HostActivity'); time.sleep(4); R.snap('widget_idle'); launch(); tab('Зміна'); (slide(.7), slide(.7)); R.tap('Почати зміну'); time.sleep(1)
         sh('am start -n t.host/.HostActivity'); time.sleep(3); R.snap('widget_running', False); R.note('alarms_widget', alarms()); d(textStartsWith='+1').click(timeout=8); time.sleep(2); R.snap('widget_plus', False)
-        stop(); time.sleep(1); d(textStartsWith='+1').click(timeout=8); time.sleep(6); R.snap('widget_plus_cold', False); R.note('widget_store', norm_store(get_store()))
+        if not record: stop(); time.sleep(1); d(textStartsWith='+1').click(timeout=8); time.sleep(6); R.snap('widget_plus_cold', False); R.note('widget_store', norm_store(get_store()))
         launch(); tab('Додатково'); R.snap('extras_after_widget', False); tab('Зміна'); R.tap('Завершити зміну'); sh('am start -n t.host/.HostActivity'); time.sleep(3); R.snap('widget_stopped')
     R.step('віджет', widget)
 
     def reboot():
         launch(); tab('Зміна'); R.tap('Почати зміну'); time.sleep(1); sh(f'am broadcast -a android.intent.action.MY_PACKAGE_REPLACED -n {PKG}/{PKG}.BootReceiver'); time.sleep(2); R.note('alarms_boot', alarms())
         stop(); launch(); tab('Зміна'); R.snap('relaunch', False); R.tap('Завершити зміну'); R.note('final_store', norm_store(get_store()))
-    R.step('перезапуск', reboot)
+    if not record: R.step('перезапуск', reboot)
 
     bad = crashes(); print('  збоїв у logcat:', len(bad)); R.note('crash_log', sh(f'cat {STORE} | grep crash_log_json || true'))
-    print(f'E2E {label}: кроків із помилкою {len(R.fail)}: {R.fail}', flush=True)
+    print(f'E2E {label}: кроків із помилкою {len(R.fail)}: {R.fail}; загублених дотиків: {R.lost}', flush=True)
+
+
+def save_profile(path, port=9999):
+    """Забрати профіль у профайлера Mono всередині апки (протокол aprofutil: рядок «save» у відповідь на порт)."""
+    import socket
+    adb('forward', f'tcp:{port}', f'tcp:{port}'); c = socket.create_connection(('127.0.0.1', port), 20); c.sendall(b'save\n'); c.settimeout(60); buf = b''
+    while True:
+        b = c.recv(65536)
+        if not b: break
+        buf += b
+    open(path, 'wb').write(buf); print('профіль:', len(buf), 'байтів', buf[:12])
 
 
 def alarms():
@@ -254,7 +289,7 @@ def diff(a, b):
         x, y = (open(f'{OUT}/{q}/{f}').read().splitlines() for q in (a, b))
         if len(x) == len(y) and all(eq(p, q) for p, q in zip(x, y)): same += 1; continue
         bad += 1; print(f'--- {f}')
-        for l in [l for l in difflib.unified_diff(x, y, lineterm='', n=0) if not l.startswith(('---', '+++', '@@'))][:24]: print('   ', l[:260])
+        for l in [l for l in difflib.unified_diff(x, y, lineterm='', n=0) if not l.startswith(('---', '+++', '@@'))][:30]: print('   ', l[:200])
     print(f'екранів і даних однакових: {same}, з різницею: {bad}')
     px = []
     for f in [f for f in fa if f in fb and f.endswith('.png')]:
@@ -262,7 +297,7 @@ def diff(a, b):
         if x.size != y.size: px.append((100.0, f)); continue
         h = int(x.size[1] * .04); box = (0, h, *x.size)              # без статус-бару
         dif = ImageChops.difference(x.crop(box), y.crop(box)).convert('L').point(lambda v: 255 if v > 24 else 0)
-        px.append((100.0 * sum(1 for v in dif.getdata() if v) / (dif.size[0] * dif.size[1]), f))
+        px.append((100.0 * (1 - dif.histogram()[0] / (dif.size[0] * dif.size[1])), f))
     px.sort(reverse=True); print('пікселі, найбільші різниці, %:', [(f'{p:.2f}', f) for p, f in px[:14]], 'усього знімків', len(px))
     for q in (a, b):
         for f in sorted(x for x in os.listdir(f'{OUT}/{q}') if x.endswith('.pdf')):
@@ -271,4 +306,6 @@ def diff(a, b):
 
 if __name__ == '__main__':
     if sys.argv[1] == 'run': scenario(*sys.argv[2:])
+    elif sys.argv[1] == 'record':
+        adb('root'); time.sleep(2); sh('setprop debug.mono.profile aot:port=9999'); scenario('record', sys.argv[2], None, True); save_profile(sys.argv[3])
     else: diff(*sys.argv[2:4])
