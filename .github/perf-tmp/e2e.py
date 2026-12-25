@@ -325,6 +325,12 @@ def diff(a, b):
         dif = ImageChops.difference(x.crop(box), y.crop(box)).convert('L').point(lambda v: 255 if v > 24 else 0)
         p = 100.0 * (1 - dif.histogram()[0] / (dif.size[0] * dif.size[1])); px.append((p, f))
         if .1 < p < 3: print(f'   {f}: {p:.2f}% у межах {dif.getbbox()}')
+    for key in ('pin_over_change', 'pin_verify_below', 'widget_running', 'widget_plus_cold', 'widget_before_midnight', 'widget_after_midnight', 'autostop_notification', 'time_dialog', 'date_dialog', 'restored',
+                'alarms_running', 'alarms_widget', 'alarms_idle_widget', 'alarms_after_midnight', 'alarms_boot', 'moved_start'):
+        for q in (a, b):
+            for f in [f for f in (fa if q == a else fb) if f.endswith(key + '.txt')]:
+                t = [l.split('|')[1] or l.split('|')[2] if l.count('|') >= 4 else l for l in open(f'{OUT}/{q}/{f}').read().splitlines()]
+                print(f'[{q}] {key}:', ' ¦ '.join(x for x in t if x.strip())[:420])
     px.sort(reverse=True); print('пікселі, найбільші різниці, %:', [(f'{p:.2f}', f) for p, f in px[:14]], 'усього знімків', len(px))
     for q in (a, b):
         for f in sorted(x for x in os.listdir(f'{OUT}/{q}') if x.endswith('.pdf')):
