@@ -112,10 +112,20 @@ class Run:
                 except Exception as ex: print('    діалог, ще раз:', type(ex).__name__, flush=True)
         raise RuntimeError('діалог із полем не знайдено: ' + ok)
 
+    def calm(self):
+        """Системне «… isn't responding» (лаунчер емулятора на слабкому раннері) — закрити й записати, що було."""
+        for _ in range(4):
+            t = self.d(textContains="isn't responding")
+            if not t.exists: return
+            print('    системне вікно:', t.get_text(), flush=True); self.d(text='Close app').click_exists(2) or self.d(text='Wait').click_exists(2); time.sleep(3)
+
     def step(self, name, f):
+        self.calm()
         try: f(); print(f'  ok   {name}', flush=True)
         except Exception as ex:
             self.fail.append(name); print(f'  FAIL {name}: {type(ex).__name__} {str(ex)[:300]}', flush=True); self.snap('FAIL_' + re.sub(r'\W+', '_', name))
+            print('        фокус:', sh('dumpsys window | grep mCurrentFocus').strip(), '| процес:', pid(), '| на екрані:', re.findall(r'text="([^"]+)"', self.d.dump_hierarchy())[:14], flush=True)
+            print('        ' + sh('logcat -d -t 400 | grep -iE "zarobitok|mono|DOTNET|AndroidRuntime|ANR" | tail -12').replace('\n', '\n        ')[:2500], flush=True); self.calm()
             stop(); sh(f'am start -n {ACT}'); time.sleep(6)      # наступні кроки — з чистого екрана, дані лишаються
 
 
@@ -142,6 +152,7 @@ def scenario(label, apk, over=None, record=False):
     install(over or apk); clock('12:00'); adb('logcat', '-c'); seed_fixed()
     if over: print('  оновлення поверх:', adb('install', '-r', apk, timeout=300).splitlines()[-1])
     R = Run(label); d = R.d
+    sh('settings put global hide_error_dialogs 1'); time.sleep(20); R.calm()      # дати емулятору догрузитись після старту системи
     launch = lambda: (sh(f'am start -n {ACT}'), time.sleep(6))
 
     def tab(t): R.tap(t); time.sleep(1.5)
